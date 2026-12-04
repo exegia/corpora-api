@@ -106,6 +106,7 @@ from corpora_api.models import (
     DraftCreateRequest,
     DraftInfo,
     DraftListResponse,
+    DraftReadResponse,
     ErrorResponse,
     IngestCreated,
     IngestJobStatus,
@@ -1051,6 +1052,79 @@ async def get_working_draft(
     response.headers["Cache-Control"] = "private, no-store"
     head = await run_in_threadpool(draft_store.resolve, user_id, draft_id)
     return draft_store._info(head)
+
+
+@app.get(
+    "/v1/ai/drafts/{draft_id}/manifest",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    summary="Read a working draft manifest",
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_manifest(
+    draft_id: str, response: Response, user_id: Annotated[str, Depends(require_user)]
+) -> dict[str, Any]:
+    """Return the owner's draft metadata and the manifest from its verified archive revision."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(draft_store.read_view, user_id, draft_id, "manifest")
+
+
+@app.get(
+    "/v1/ai/drafts/{draft_id}/index",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    summary="Read a working draft index",
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_index(
+    draft_id: str, response: Response, user_id: Annotated[str, Depends(require_user)]
+) -> dict[str, Any]:
+    """Return draft metadata and the revision's table of contents, sections and node-type counts."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(draft_store.read_view, user_id, draft_id, "index")
+
+
+@app.get(
+    "/v1/ai/drafts/{draft_id}/versions",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    summary="Read a working draft's version history",
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_versions(
+    draft_id: str, response: Response, user_id: Annotated[str, Depends(require_user)]
+) -> dict[str, Any]:
+    """Return the draft metadata and version history from the same archive revision."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(draft_store.read_view, user_id, draft_id, "versions")
+
+
+@app.get(
+    "/v1/ai/drafts/{draft_id}/sections",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    summary="Browse a working draft's sections",
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_sections(
+    draft_id: str,
+    response: Response,
+    user_id: Annotated[str, Depends(require_user)],
+    parent: str | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """List top-level sections or the children of a section reference in this draft revision."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(
+        draft_store.read_view,
+        user_id,
+        draft_id,
+        "sections",
+        parent=parent,
+        offset=offset,
+        limit=limit,
+    )
 
 
 @app.get("/v1/ai/drafts/{draft_id}/archive", tags=["ai"], responses=_STORAGE_DETAIL_RESPONSES)

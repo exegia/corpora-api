@@ -16,6 +16,7 @@ from corpus_validate import read_archive
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from corpora_api.corpus_process import CorpusProcessError, run_corpus
 from corpora_api.validation import MAX_VALIDATION_ARCHIVE_BYTES
 
 BUCKET = "corpus-ai-drafts"
@@ -147,6 +148,28 @@ class DraftStore:
         if row is None:
             raise HTTPException(status_code=404, detail="Working draft not found")
         return self._head(row, owner, draft_id)
+
+    def read_view(
+        self,
+        owner: str,
+        draft_id: str,
+        view: Literal["manifest", "index", "versions", "sections"],
+        **params: str | int | None,
+    ) -> dict[str, Any]:
+        head = self.resolve(owner, draft_id)
+        archive = self._download(head)
+        try:
+            data = run_corpus(archive, "draft_view", view=view, version=head.version, **params)
+        except CorpusProcessError as error:
+            if view == "sections" and error.kind == "not_found":
+                raise HTTPException(status_code=404, detail="Draft section not found") from error
+            if error.kind == "version":
+                raise HTTPException(
+                    status_code=409, detail="Working draft manifest version mismatch"
+                ) from error
+            status = {"too_large": 413, "unavailable": 503}.get(error.kind, 422)
+            raise HTTPException(status, detail=f"Working draft {view} is unreadable") from error
+        return {"draft": self._info(head), "data": data}
 
     def list(self, owner: str, limit: int, offset: int) -> dict[str, Any]:
         self._require_capability(owner)

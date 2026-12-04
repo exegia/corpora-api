@@ -1,5 +1,6 @@
 """Draft object and registry operations preserve owner and digest boundaries."""
 
+import hashlib
 import io
 import json
 import threading
@@ -100,27 +101,35 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
     root.mkdir()
     assert Fabric(locations=str(root), silent="deep").save(
         nodeFeatures={
-            "otype": {1: "word", 2: "word", 3: "book"},
+            "otype": {1: "word", 2: "word", 3: "book", 4: "chapter", 5: "chapter"},
             "book": {3: "Mini"},
+            "chapter": {4: 1, 5: 2},
             "text": {1: "A", 2: "B"},
         },
-        edgeFeatures={"oslots": {3: {1, 2}}},
+        edgeFeatures={"oslots": {3: {1, 2}, 4: {1}, 5: {2}}},
         metaData={
             "otype": {"valueType": "str"},
             "oslots": {"valueType": "str"},
             "book": {"valueType": "str"},
+            "chapter": {"valueType": "int"},
             "text": {"valueType": "str"},
             "otext": {
-                "sectionTypes": "book",
-                "sectionFeatures": "book",
+                "sectionTypes": "book,chapter",
+                "sectionFeatures": "book,chapter",
                 "fmt:text-orig-full": "{text}",
             },
         },
     )
     assert ContextFabric(locations=str(root), silent="deep").loadAll(silent="deep")
+    history = [
+        {"id": "draft-start", "label": "v0.1", "current": False, "notes": ["Imported"]},
+        {"id": "reviewed", "label": version, "current": True, "snapshot_key": "reviewed.corpus"},
+    ]
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.yml", f"name: Mini\nversion: '{version}'\nformat: corpus\n")
+        archive.writestr("toc.yml", "books:\n  - title: First Book\n    ref: Mini\n")
+        archive.writestr("history.yml", json.dumps({"versions": history}))
         for path in root.rglob("*"):
             if path.is_file():
                 archive.write(path, f"corpora/{path.relative_to(root)}")
@@ -198,6 +207,84 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
         foreign_create = api.post("/v1/ai/drafts", json={"job_id": job}, headers=foreign_headers)
         listed = api.get("/v1/ai/drafts", headers=own_headers)
         info = api.get(f"/v1/ai/drafts/{first['id']}", headers=own_headers)
+        manifest_url = f"/v1/ai/drafts/{first['id']}/manifest"
+        manifest = api.get(manifest_url, headers=own_headers)
+        assert manifest.status_code == 200
+        assert manifest.json() == {
+            "draft": first,
+            "data": {"name": "Mini", "version": version, "format": "corpus"},
+        }
+        assert manifest.headers["cache-control"] == "private, no-store"
+        index_url = f"/v1/ai/drafts/{first['id']}/index"
+        index = api.get(index_url, headers=own_headers)
+        assert index.status_code == 200, index.text
+        assert index.headers["cache-control"] == "private, no-store"
+        assert index.json()["draft"] == manifest.json()["draft"]
+        data = index.json()["data"]
+        assert data["toc"] == {"books": [{"title": "First Book", "ref": "Mini"}]}
+        assert data["sections"]["levels"] == ["book", "chapter"]
+        (book,) = data["sections"]["items"]
+        assert (book["ref"], book["otype"], book["words"]) == ("Mini", "book", 2)
+        assert {row["type"]: (row["count"], row["is_slot"]) for row in data["node_types"]} == {
+            "book": (1, False),
+            "chapter": (2, False),
+            "word": (2, True),
+        }
+        versions_url = f"/v1/ai/drafts/{first['id']}/versions"
+        versions = api.get(versions_url, headers=own_headers)
+        assert versions.status_code == 200
+        assert versions.json() == {"draft": first, "data": {"versions": history}}
+        assert versions.headers["cache-control"] == "private, no-store"
+        sections_url = f"/v1/ai/drafts/{first['id']}/sections"
+        sections = api.get(sections_url, headers=own_headers)
+        assert sections.status_code == 200, sections.text
+        assert sections.headers["cache-control"] == "private, no-store"
+        assert sections.json() == {
+            "draft": first,
+            "data": {
+                "parent": None,
+                "levels": ["book", "chapter"],
+                "items": [{k: v for k, v in book.items() if k not in ("children", "truncated")}],
+                "total": 1,
+                "offset": 0,
+                "limit": 50,
+                "next_offset": None,
+            },
+        }
+        parent = data["toc"]["books"][0]["ref"]
+        params = {"parent": parent, "limit": 1}
+        for offset, chapter in enumerate(book["children"]):
+            page = api.get(sections_url, headers=own_headers, params={**params, "offset": offset})
+            assert page.status_code == 200
+            assert page.json() == {
+                "draft": first,
+                "data": {
+                    "parent": parent,
+                    "levels": ["book", "chapter"],
+                    "items": [chapter],
+                    "total": 2,
+                    "offset": offset,
+                    "limit": 1,
+                    "next_offset": 1 if offset == 0 else None,
+                },
+            }
+        assert [child["title"] for child in book["children"]] == ["1", "2"]
+        missing_section = api.get(sections_url, headers=own_headers, params={"parent": "missing"})
+        assert missing_section.status_code == 404
+        assert missing_section.json() == {"detail": "Draft section not found"}
+        for invalid in ({"limit": 0}, {"limit": 201}, {"offset": -1}):
+            assert api.get(sections_url, headers=own_headers, params=invalid).status_code == 422
+        view_urls = {
+            "manifest": manifest_url,
+            "index": index_url,
+            "versions": versions_url,
+            "sections": sections_url,
+        }
+        for view, url in view_urls.items():
+            hidden = api.get(url, headers=foreign_headers)
+            unknown = api.get(f"/v1/ai/drafts/{uuid4()}/{view}", headers=foreign_headers)
+            assert hidden.status_code == unknown.status_code == 404
+            assert hidden.content == unknown.content
         exported = api.get(f"/v1/ai/drafts/{first['id']}/archive", headers=own_headers)
         other = api.get(f"/v1/ai/drafts/{first['id']}", headers=foreign_headers)
         unauthenticated = api.get("/v1/ai/drafts")
@@ -216,7 +303,32 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
     with pytest.raises(HTTPException) as absent:
         second.resolve(foreign, first["id"])
     assert absent.value.status_code == 404
-    objects[next(iter(objects))] = b"tampered"
+    with TestClient(app) as api:
+        stored_head = heads[(owner, first["corpus"])]
+        stored_head["version"] = "99.0"
+        for url in view_urls.values():
+            mismatch = api.get(url, headers=own_headers)
+            assert mismatch.status_code == 409
+            assert mismatch.json() == {"detail": "Working draft manifest version mismatch"}
+        stored_head["version"] = version
+        objects[next(iter(objects))] = b"tampered"
+        for url in view_urls.values():
+            mismatch = api.get(url, headers=own_headers)
+            assert mismatch.status_code == 409
+            assert mismatch.json() == {"detail": "Working draft archive digest mismatch"}
+        stored_head["digest"] = "sha256:" + hashlib.sha256(b"tampered").hexdigest()
+        for view, url in view_urls.items():
+            unreadable = api.get(url, headers=own_headers)
+            assert unreadable.status_code == 422
+            assert unreadable.json() == {"detail": f"Working draft {view} is unreadable"}
+        empty_archive = io.BytesIO()
+        with zipfile.ZipFile(empty_archive, "w"):
+            pass
+        objects[next(iter(objects))] = empty_archive.getvalue()
+        stored_head["digest"] = "sha256:" + hashlib.sha256(empty_archive.getvalue()).hexdigest()
+        missing_manifest = api.get(sections_url, headers=own_headers, params={"parent": "missing"})
+        assert missing_manifest.status_code == 422
+        stored_head["digest"] = first["digest"]
     with pytest.raises(HTTPException) as mismatch:
         second._download(second.resolve(owner, first["id"]))
     assert mismatch.value.status_code == 409
