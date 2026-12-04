@@ -115,6 +115,11 @@ Migration `20261204090000_draft_creation_status.sql` adds the service-only
 document lock so exactly one caller receives HTTP 201. A retry receives HTTP 200
 with the same draft. Apply this migration before deploying the updated API.
 
+Migration `20261204110000_draft_patch_versions.sql` lets the registry store a
+two- or three-part numeric manifest version, including an optional leading `v`.
+Apply it before deploying API support for patch versions. The draft keeps the
+source version and the export preserves the original archive bytes.
+
 The historical `20261115042900_legacy_ai_draft_registry.sql` predates the
 baseline and is never copied. Do not replay it: it changes existing policies and
 writes directly to Supabase-managed Storage tables. The new migration refuses to
