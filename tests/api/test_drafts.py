@@ -90,7 +90,10 @@ def test_concurrent_draft_creation_reuses_the_same_immutable_object(monkeypatch)
     assert len(objects) == 1
 
 
-def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(monkeypatch, tmp_path):
+@pytest.mark.parametrize("version", ["1.0", "1.0.0", "v2.7.13"])
+def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
+    monkeypatch, tmp_path, version
+):
     owner, foreign, job = str(uuid4()), str(uuid4()), str(uuid4())
     objects, heads = {}, {}
     root = tmp_path / "tf"
@@ -117,7 +120,7 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(monkey
     assert ContextFabric(locations=str(root), silent="deep").loadAll(silent="deep")
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("manifest.yml", "name: Mini\nversion: '1.0'\nformat: corpus\n")
+        archive.writestr("manifest.yml", f"name: Mini\nversion: '{version}'\nformat: corpus\n")
         for path in root.rglob("*"):
             if path.is_file():
                 archive.write(path, f"corpora/{path.relative_to(root)}")
@@ -188,6 +191,7 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(monkey
         created = api.post("/v1/ai/drafts", json={"job_id": job}, headers=own_headers)
         assert created.status_code == 201, created.text
         first = created.json()
+        assert first["version"] == version
         second = DraftStore(client)
         monkeypatch.setattr(app_module, "draft_store", second)
         retried = api.post("/v1/ai/drafts", json={"job_id": job}, headers=own_headers)
@@ -216,6 +220,20 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(monkey
     with pytest.raises(HTTPException) as mismatch:
         second._download(second.resolve(owner, first["id"]))
     assert mismatch.value.status_code == 409
+
+
+@pytest.mark.parametrize("version", ["1", "1.0.", "1.0.0.1", "1.0.0-rc1"])
+def test_draft_creation_rejects_unsupported_manifest_versions(monkeypatch, version):
+    store = DraftStore()
+    monkeypatch.setattr(
+        store, "_rpc", lambda action, *_: {"draft_api": 1} if action == "capabilities" else None
+    )
+    monkeypatch.setattr(drafts_module, "read_archive", lambda *_: {"version": version})
+    jobs = SimpleNamespace(fetch=lambda *_: ("source.corpus", b"archive"))
+    validator = SimpleNamespace(validate=lambda *_: {"valid": True})
+    with pytest.raises(HTTPException) as caught:
+        store.create(str(uuid4()), str(uuid4()), jobs, validator)
+    assert caught.value.status_code == 422
 
 
 @pytest.mark.parametrize("verdict", [None, {}, {"valid": False}, {"valid": "true"}, {"valid": 1}])
