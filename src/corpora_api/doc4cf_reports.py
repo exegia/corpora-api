@@ -51,21 +51,27 @@ def _stage(data: bytes, directory: Path) -> None:
             ]
             if len(roots) != 1:
                 raise HTTPException(422, "Expected exactly one TF dataset")
-            for entry in entries:
-                path = PurePosixPath(entry.filename)
-                if path.parent != roots[0] or path.suffix != ".tf":
-                    continue
-                feature = path.stem
-                destination = (directory / path.name).resolve()
-                if (
-                    destination.parent != directory.resolve()
-                    or not 1 <= len(feature) <= 240
-                    or not all(ch.isalnum() or ch in "._-" for ch in feature)
-                    or (entry.external_attr >> 16) & 0o170000 == 0o120000
-                ):
-                    raise HTTPException(422, "Invalid TF feature file")
-                with destination.open("xb") as dest, source.open(entry) as src:
-                    shutil.copyfileobj(src, dest)
+            directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                for entry in entries:
+                    path = PurePosixPath(entry.filename)
+                    if path.parent != roots[0] or path.suffix != ".tf":
+                        continue
+                    name = os.path.basename(entry.filename)
+                    feature = name[:-3]
+                    if (
+                        not 1 <= len(feature) <= 240
+                        or not all(ch.isalnum() or ch in "._-" for ch in feature)
+                        or (entry.external_attr >> 16) & 0o170000 == 0o120000
+                    ):
+                        raise HTTPException(422, "Invalid TF feature file")
+                    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                    with source.open(entry) as src:
+                        fd = os.open(name, flags, 0o600, dir_fd=directory_fd)
+                        with os.fdopen(fd, "wb") as dest:
+                            shutil.copyfileobj(src, dest)
+            finally:
+                os.close(directory_fd)
     except (CorpusInventoryError, ValueError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
         raise HTTPException(422, "Unreadable TF archive") from exc
 
