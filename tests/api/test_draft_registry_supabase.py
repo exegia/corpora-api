@@ -46,12 +46,14 @@ with TestClient(app) as api:
     listed = api.get("/v1/ai/drafts", headers=owner)
     info = api.get("/v1/ai/drafts/" + draft, headers=owner)
     manifest = api.get("/v1/ai/drafts/" + draft + "/manifest", headers=owner)
+    index = api.get("/v1/ai/drafts/" + draft + "/index", headers=owner)
     archive = api.get("/v1/ai/drafts/" + draft + "/archive", headers=owner)
 json.dump(
     {
         "list": [listed.status_code, listed.json()],
         "info": [info.status_code, info.json()],
         "manifest": [manifest.status_code, manifest.json()],
+        "index": [index.status_code, index.json()],
         "archive": [
             archive.status_code,
             hashlib.sha256(archive.content).hexdigest(),
@@ -199,7 +201,7 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
                 assert foreign_job.json() == unknown_job.json()
 
                 unknown = str(uuid4())
-                for suffix in ("", "/archive", "/manifest"):
+                for suffix in ("", "/archive", "/manifest", "/index"):
                     foreign = api.get(f"/v1/ai/drafts/{draft['id']}{suffix}", headers=other)
                     missing = api.get(f"/v1/ai/drafts/{unknown}{suffix}", headers=other)
                     owner_missing = api.get(f"/v1/ai/drafts/{unknown}{suffix}", headers=own)
@@ -239,6 +241,10 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
                 draft["revision"],
                 "private, no-store",
             ]
+            status, index = after["index"]
+            assert status == 200 and index["draft"] == draft
+            assert index["data"]["toc"] is None
+            assert index["data"]["sections"]["items"][0]["ref"] == "Mini"
 
             # Provenance and owner binding are recorded server-side.
             row = db.execute(
@@ -321,8 +327,9 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
             )
             assert logged_out.status_code == 204
             with TestClient(app) as api:
-                revoked = api.get(f"/v1/ai/drafts/{draft['id']}/manifest", headers=own)
-                assert revoked.status_code == 401
+                for view in ("manifest", "index"):
+                    revoked = api.get(f"/v1/ai/drafts/{draft['id']}/{view}", headers=own)
+                    assert revoked.status_code == 401
         finally:
             if draft_key:
                 client.delete(f"{url}/storage/v1/object/{DRAFT_BUCKET}/{draft_key}", headers=admin)

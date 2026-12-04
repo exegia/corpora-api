@@ -1066,7 +1066,22 @@ async def get_working_draft_manifest(
 ) -> dict[str, Any]:
     """Return the owner's draft metadata and the manifest from its verified archive revision."""
     response.headers["Cache-Control"] = "private, no-store"
-    return await run_in_threadpool(draft_store.manifest, user_id, draft_id)
+    return await run_in_threadpool(draft_store.read_view, user_id, draft_id, "manifest")
+
+
+@app.get(
+    "/v1/ai/drafts/{draft_id}/index",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    summary="Read a working draft index",
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_index(
+    draft_id: str, response: Response, user_id: Annotated[str, Depends(require_user)]
+) -> dict[str, Any]:
+    """Return draft metadata and the revision's table of contents, sections and node-type counts."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(draft_store.read_view, user_id, draft_id, "index")
 
 
 @app.get("/v1/ai/drafts/{draft_id}/archive", tags=["ai"], responses=_STORAGE_DETAIL_RESPONSES)

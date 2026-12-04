@@ -132,6 +132,13 @@ def _main() -> None:
             max_response = MAX_CORPUS_EDIT_WORKER_RESPONSE_BYTES
         elif operation == "view":
             value = read_archive(data, **args)
+        elif operation == "draft_view":
+            manifest = read_archive(data, "manifest")
+            loaded_version = str(manifest.get("version") or "")
+            if loaded_version != args["version"]:
+                raise tfref.VersionMismatch(args["version"], loaded_version)
+            view = args["view"]
+            value = manifest if view == "manifest" else read_archive(data, view)
         elif operation == "reference":
             value = reference_archive(data, **args)
         elif operation == "verify_epub":

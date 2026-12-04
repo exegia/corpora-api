@@ -365,7 +365,11 @@ are never returned to API clients.
 Authenticated `/v1/ai/drafts` endpoints create, list, inspect and export private
 working drafts from a caller-owned completed conversion.
 `GET /v1/ai/drafts/{draft_id}/manifest` returns the draft metadata in `draft`
-and the manifest from that archive revision in `data`. Each new request also
+and the manifest from that archive revision in `data`.
+`GET /v1/ai/drafts/{draft_id}/index` returns the same revision metadata alongside
+its table of contents (`toc`), section hierarchy (`sections`), and node-type
+statistics (`node_types`) in `data`. If the archive omits `toc.yml`, `toc` is null.
+Each new request also
 checks that its Supabase session remains active using `SUPABASE_INGEST_API_KEY`;
 an unavailable session check fails closed. A request admitted before sign-out may
 finish afterwards. These routes require the server-only
