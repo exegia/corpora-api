@@ -63,7 +63,7 @@ json.dump(
 """
 
 
-def _corpus_archive(root: Path) -> bytes:
+def _corpus_archive(root: Path, version: str) -> bytes:
     root.mkdir()
     assert Fabric(locations=str(root), silent="deep").save(
         nodeFeatures={
@@ -87,14 +87,15 @@ def _corpus_archive(root: Path) -> bytes:
     assert ContextFabric(locations=str(root), silent="deep").loadAll(silent="deep")
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("manifest.yml", "name: Mini\nversion: '1.0'\nformat: corpus\n")
+        archive.writestr("manifest.yml", f"name: Mini\nversion: '{version}'\nformat: corpus\n")
         for path in root.rglob("*"):
             if path.is_file():
                 archive.write(path, f"corpora/{path.relative_to(root)}")
     return stream.getvalue()
 
 
-def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path):
+@pytest.mark.parametrize("version", ["1.0", "1.0.0"])
+def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path, version):
     psycopg = pytest.importorskip("psycopg")
     workdir = Path(os.environ["CORPORA_TEST_DRAFT_REGISTRY_WORKDIR"]).resolve(strict=True)
     env = json.loads(
@@ -123,7 +124,7 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
     from corpora_api.app import app
 
     admin = {"apikey": service, "Authorization": "Bearer " + service}
-    archive = _corpus_archive(tmp_path / "tf")
+    archive = _corpus_archive(tmp_path / "tf", version)
     digest = "sha256:" + hashlib.sha256(archive).hexdigest()
     job = str(uuid4())
     job_key = f"{JOB_BUCKET}/{job}.corpus"
@@ -183,6 +184,7 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
                 assert (concurrent.status_code, concurrent.json()) == (200, draft)
                 draft_key = f"{owner_id}/ai/{draft['id']}/{draft['revision']}.corpus"
                 assert draft["digest"] == digest
+                assert draft["version"] == version
                 assert draft["corpus"] == "draft:" + draft["id"]
                 assert draft["state"] == "draft"
                 retried = api.post("/v1/ai/drafts", json={"job_id": job}, headers=own)
@@ -234,11 +236,16 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
 
             # Provenance and owner binding are recorded server-side.
             row = db.execute(
-                "SELECT owner::text,source_job_id,source_digest,object_key,name "
+                "SELECT owner::text,source_job_id,source_digest,object_key,name,version "
                 "FROM public.corpus_ai_drafts WHERE document_id=%s",
                 (draft["id"],),
             ).fetchone()
-            assert row == (owner_id, job, digest, draft_key, "Mini")
+            assert row == (owner_id, job, digest, draft_key, "Mini", version)
+            with pytest.raises(psycopg.errors.CheckViolation):
+                db.execute(
+                    "UPDATE public.corpus_ai_drafts SET version='1.0.0.1' WHERE document_id=%s",
+                    (draft["id"],),
+                )
             for role in ("anon", "authenticated", "service_role"):
                 allowed = db.execute(
                     "SELECT has_function_privilege(%s, "

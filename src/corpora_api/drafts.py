@@ -193,9 +193,10 @@ class DraftStore:
                 status_code=422, detail="Conversion archive is unreadable"
             ) from error
         version = str(manifest.get("version") or "")
-        if not re.fullmatch(r"v?[0-9]+\.[0-9]+", version):
+        if not re.fullmatch(r"v?[0-9]+\.[0-9]+(?:\.[0-9]+)?", version):
             raise HTTPException(
-                status_code=422, detail="Working drafts require a major.minor version"
+                status_code=422,
+                detail="Working drafts require a major.minor or major.minor.patch version",
             )
         digest = "sha256:" + hashlib.sha256(data).hexdigest()
         # A retry of the same owned job and bytes must stage the same immutable
