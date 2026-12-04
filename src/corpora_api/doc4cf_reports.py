@@ -51,27 +51,27 @@ def _stage(data: bytes, directory: Path) -> None:
             ]
             if len(roots) != 1:
                 raise HTTPException(422, "Expected exactly one TF dataset")
-            directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                for entry in entries:
-                    path = PurePosixPath(entry.filename)
-                    if path.parent != roots[0] or path.suffix != ".tf":
-                        continue
-                    name = os.path.basename(entry.filename)
-                    feature = name[:-3]
-                    if (
-                        not 1 <= len(feature) <= 240
-                        or not all(ch.isalnum() or ch in "._-" for ch in feature)
-                        or (entry.external_attr >> 16) & 0o170000 == 0o120000
-                    ):
-                        raise HTTPException(422, "Invalid TF feature file")
-                    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                    with source.open(entry) as src:
-                        fd = os.open(name, flags, 0o600, dir_fd=directory_fd)
-                        with os.fdopen(fd, "wb") as dest:
-                            shutil.copyfileobj(src, dest)
-            finally:
-                os.close(directory_fd)
+            root = os.path.abspath(directory) + os.sep
+            for entry in entries:
+                path = PurePosixPath(entry.filename)
+                if path.parent != roots[0] or path.suffix != ".tf":
+                    continue
+                name = os.path.basename(entry.filename)
+                feature = name[:-3]
+                if (
+                    not 1 <= len(feature) <= 240
+                    or not all(ch.isalnum() or ch in "._-" for ch in feature)
+                    or (entry.external_attr >> 16) & 0o170000 == 0o120000
+                ):
+                    raise HTTPException(422, "Invalid TF feature file")
+                destination = os.path.normpath(os.path.join(root, name))
+                if not destination.startswith(root):
+                    raise HTTPException(422, "Feature path leaves staging directory")
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                with source.open(entry) as src:
+                    fd = os.open(destination, flags, 0o600)
+                    with os.fdopen(fd, "wb") as dest:
+                        shutil.copyfileobj(src, dest)
     except (CorpusInventoryError, ValueError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
         raise HTTPException(422, "Unreadable TF archive") from exc
 
