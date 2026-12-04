@@ -376,6 +376,9 @@ from the manifest.
 `GET /v1/ai/drafts/{draft_id}/sections` lists top-level sections. Pass an item's
 `ref` as `parent` to list its children. Use `data.next_offset` as the next
 `offset` until it is null. The default page size is 50 and the maximum is 200.
+`GET /v1/ai/drafts/{draft_id}/content` pages through passages with optional `ref` and
+`fmt`, using the same `offset` and `limit` bounds. Use a passage or token node ID
+with `GET /v1/ai/drafts/{draft_id}/nodes/{node}` to inspect it in the same revision.
 Each new request also
 checks that its Supabase session remains active using `SUPABASE_INGEST_API_KEY`;
 an unavailable session check fails closed. A request admitted before sign-out may
