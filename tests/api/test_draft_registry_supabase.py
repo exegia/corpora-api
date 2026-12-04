@@ -45,11 +45,13 @@ draft = os.environ["DRAFT_TEST_ID"]
 with TestClient(app) as api:
     listed = api.get("/v1/ai/drafts", headers=owner)
     info = api.get("/v1/ai/drafts/" + draft, headers=owner)
+    manifest = api.get("/v1/ai/drafts/" + draft + "/manifest", headers=owner)
     archive = api.get("/v1/ai/drafts/" + draft + "/archive", headers=owner)
 json.dump(
     {
         "list": [listed.status_code, listed.json()],
         "info": [info.status_code, info.json()],
+        "manifest": [manifest.status_code, manifest.json()],
         "archive": [
             archive.status_code,
             hashlib.sha256(archive.content).hexdigest(),
@@ -197,7 +199,7 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
                 assert foreign_job.json() == unknown_job.json()
 
                 unknown = str(uuid4())
-                for suffix in ("", "/archive"):
+                for suffix in ("", "/archive", "/manifest"):
                     foreign = api.get(f"/v1/ai/drafts/{draft['id']}{suffix}", headers=other)
                     missing = api.get(f"/v1/ai/drafts/{unknown}{suffix}", headers=other)
                     owner_missing = api.get(f"/v1/ai/drafts/{unknown}{suffix}", headers=own)
@@ -226,6 +228,10 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
             after = json.loads(restarted.stdout)
             assert after["list"] == [200, {"drafts": [draft], "next_offset": None}]
             assert after["info"] == [200, draft]
+            assert after["manifest"] == [
+                200,
+                {"draft": draft, "data": {"name": "Mini", "version": version, "format": "corpus"}},
+            ]
             assert after["archive"] == [
                 200,
                 digest.removeprefix("sha256:"),
@@ -309,6 +315,14 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
             assert db.execute(
                 "SELECT public FROM storage.buckets WHERE id=%s", (DRAFT_BUCKET,)
             ).fetchone() == (False,)
+            logged_out = client.post(
+                url + "/auth/v1/logout?scope=local",
+                headers={"apikey": anon, **own},
+            )
+            assert logged_out.status_code == 204
+            with TestClient(app) as api:
+                revoked = api.get(f"/v1/ai/drafts/{draft['id']}/manifest", headers=own)
+                assert revoked.status_code == 401
         finally:
             if draft_key:
                 client.delete(f"{url}/storage/v1/object/{DRAFT_BUCKET}/{draft_key}", headers=admin)
