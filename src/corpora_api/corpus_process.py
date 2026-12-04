@@ -133,12 +133,15 @@ def _main() -> None:
         elif operation == "view":
             value = read_archive(data, **args)
         elif operation == "draft_view":
-            manifest = read_archive(data, "manifest")
+            try:
+                manifest = read_archive(data, "manifest")
+            except ArchiveReadNotFound as error:
+                raise ValueError("Draft archive is missing its manifest") from error
             loaded_version = str(manifest.get("version") or "")
-            if loaded_version != args["version"]:
-                raise tfref.VersionMismatch(args["version"], loaded_version)
-            view = args["view"]
-            value = manifest if view == "manifest" else read_archive(data, view)
+            expected_version = args.pop("version")
+            if loaded_version != expected_version:
+                raise tfref.VersionMismatch(expected_version, loaded_version)
+            value = manifest if args["view"] == "manifest" else read_archive(data, **args)
         elif operation == "reference":
             value = reference_archive(data, **args)
         elif operation == "verify_epub":

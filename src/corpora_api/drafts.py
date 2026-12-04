@@ -150,13 +150,19 @@ class DraftStore:
         return self._head(row, owner, draft_id)
 
     def read_view(
-        self, owner: str, draft_id: str, view: Literal["manifest", "index", "versions"]
+        self,
+        owner: str,
+        draft_id: str,
+        view: Literal["manifest", "index", "versions", "sections"],
+        **params: str | int | None,
     ) -> dict[str, Any]:
         head = self.resolve(owner, draft_id)
         archive = self._download(head)
         try:
-            data = run_corpus(archive, "draft_view", view=view, version=head.version)
+            data = run_corpus(archive, "draft_view", view=view, version=head.version, **params)
         except CorpusProcessError as error:
+            if view == "sections" and error.kind == "not_found":
+                raise HTTPException(status_code=404, detail="Draft section not found") from error
             if error.kind == "version":
                 raise HTTPException(
                     status_code=409, detail="Working draft manifest version mismatch"

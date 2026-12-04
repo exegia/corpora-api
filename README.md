@@ -373,6 +373,9 @@ statistics (`node_types`) in `data`. If the archive omits `toc.yml`, `toc` is nu
 revision's `history.yml` in archive order in `data.versions`. If the history is
 missing, empty or unreadable, the response contains one `packaged` entry derived
 from the manifest.
+`GET /v1/ai/drafts/{draft_id}/sections` lists top-level sections. Pass an item's
+`ref` as `parent` to list its children. Use `data.next_offset` as the next
+`offset` until it is null. The default page size is 50 and the maximum is 200.
 Each new request also
 checks that its Supabase session remains active using `SUPABASE_INGEST_API_KEY`;
 an unavailable session check fails closed. A request admitted before sign-out may
