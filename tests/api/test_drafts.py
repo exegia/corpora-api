@@ -119,10 +119,15 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
         },
     )
     assert ContextFabric(locations=str(root), silent="deep").loadAll(silent="deep")
+    history = [
+        {"id": "draft-start", "label": "v0.1", "current": False, "notes": ["Imported"]},
+        {"id": "reviewed", "label": version, "current": True, "snapshot_key": "reviewed.corpus"},
+    ]
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.yml", f"name: Mini\nversion: '{version}'\nformat: corpus\n")
         archive.writestr("toc.yml", "books:\n  - title: First Book\n    ref: Mini\n")
+        archive.writestr("history.yml", json.dumps({"versions": history}))
         for path in root.rglob("*"):
             if path.is_file():
                 archive.write(path, f"corpora/{path.relative_to(root)}")
@@ -222,8 +227,14 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
             "book": (1, False),
             "word": (2, True),
         }
-        for view in ("manifest", "index"):
-            hidden = api.get(f"/v1/ai/drafts/{first['id']}/{view}", headers=foreign_headers)
+        versions_url = f"/v1/ai/drafts/{first['id']}/versions"
+        versions = api.get(versions_url, headers=own_headers)
+        assert versions.status_code == 200
+        assert versions.json() == {"draft": first, "data": {"versions": history}}
+        assert versions.headers["cache-control"] == "private, no-store"
+        view_urls = {"manifest": manifest_url, "index": index_url, "versions": versions_url}
+        for view, url in view_urls.items():
+            hidden = api.get(url, headers=foreign_headers)
             unknown = api.get(f"/v1/ai/drafts/{uuid4()}/{view}", headers=foreign_headers)
             assert hidden.status_code == unknown.status_code == 404
             assert hidden.content == unknown.content
@@ -248,23 +259,21 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
     with TestClient(app) as api:
         stored_head = heads[(owner, first["corpus"])]
         stored_head["version"] = "99.0"
-        for url in (manifest_url, index_url):
+        for url in view_urls.values():
             mismatch = api.get(url, headers=own_headers)
             assert mismatch.status_code == 409
             assert mismatch.json() == {"detail": "Working draft manifest version mismatch"}
         stored_head["version"] = version
         objects[next(iter(objects))] = b"tampered"
-        for url in (manifest_url, index_url):
+        for url in view_urls.values():
             mismatch = api.get(url, headers=own_headers)
             assert mismatch.status_code == 409
             assert mismatch.json() == {"detail": "Working draft archive digest mismatch"}
         stored_head["digest"] = "sha256:" + hashlib.sha256(b"tampered").hexdigest()
-        unreadable = api.get(manifest_url, headers=own_headers)
-        assert unreadable.status_code == 422
-        assert unreadable.json() == {"detail": "Working draft manifest is unreadable"}
-        unreadable_index = api.get(index_url, headers=own_headers)
-        assert unreadable_index.status_code == 422
-        assert unreadable_index.json() == {"detail": "Working draft index is unreadable"}
+        for view, url in view_urls.items():
+            unreadable = api.get(url, headers=own_headers)
+            assert unreadable.status_code == 422
+            assert unreadable.json() == {"detail": f"Working draft {view} is unreadable"}
         stored_head["digest"] = first["digest"]
     with pytest.raises(HTTPException) as mismatch:
         second._download(second.resolve(owner, first["id"]))

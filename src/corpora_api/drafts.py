@@ -150,7 +150,7 @@ class DraftStore:
         return self._head(row, owner, draft_id)
 
     def read_view(
-        self, owner: str, draft_id: str, view: Literal["manifest", "index"]
+        self, owner: str, draft_id: str, view: Literal["manifest", "index", "versions"]
     ) -> dict[str, Any]:
         head = self.resolve(owner, draft_id)
         archive = self._download(head)

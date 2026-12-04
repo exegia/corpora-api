@@ -369,6 +369,10 @@ and the manifest from that archive revision in `data`.
 `GET /v1/ai/drafts/{draft_id}/index` returns the same revision metadata alongside
 its table of contents (`toc`), section hierarchy (`sections`), and node-type
 statistics (`node_types`) in `data`. If the archive omits `toc.yml`, `toc` is null.
+`GET /v1/ai/drafts/{draft_id}/versions` returns the saved entries from that
+revision's `history.yml` in archive order in `data.versions`. If the history is
+missing, empty or unreadable, the response contains one `packaged` entry derived
+from the manifest.
 Each new request also
 checks that its Supabase session remains active using `SUPABASE_INGEST_API_KEY`;
 an unavailable session check fails closed. A request admitted before sign-out may

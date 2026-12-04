@@ -1084,6 +1084,21 @@ async def get_working_draft_index(
     return await run_in_threadpool(draft_store.read_view, user_id, draft_id, "index")
 
 
+@app.get(
+    "/v1/ai/drafts/{draft_id}/versions",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    summary="Read a working draft's version history",
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_versions(
+    draft_id: str, response: Response, user_id: Annotated[str, Depends(require_user)]
+) -> dict[str, Any]:
+    """Return the draft metadata and version history from the same archive revision."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(draft_store.read_view, user_id, draft_id, "versions")
+
+
 @app.get("/v1/ai/drafts/{draft_id}/archive", tags=["ai"], responses=_STORAGE_DETAIL_RESPONSES)
 async def download_working_draft(
     draft_id: str, user_id: Annotated[str, Depends(require_user)]
