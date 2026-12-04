@@ -48,6 +48,8 @@ with TestClient(app) as api:
     manifest = api.get("/v1/ai/drafts/" + draft + "/manifest", headers=owner)
     index = api.get("/v1/ai/drafts/" + draft + "/index", headers=owner)
     versions = api.get("/v1/ai/drafts/" + draft + "/versions", headers=owner)
+    node = api.get("/v1/ai/drafts/" + draft + "/nodes/1", headers=owner)
+    content = api.get("/v1/ai/drafts/" + draft + "/content", headers=owner)
     sections = api.get("/v1/ai/drafts/" + draft + "/sections", headers=owner)
     archive = api.get("/v1/ai/drafts/" + draft + "/archive", headers=owner)
 json.dump(
@@ -57,6 +59,8 @@ json.dump(
         "manifest": [manifest.status_code, manifest.json()],
         "index": [index.status_code, index.json()],
         "versions": [versions.status_code, versions.json()],
+        "node": [node.status_code, node.json()],
+        "content": [content.status_code, content.json()],
         "sections": [sections.status_code, sections.json()],
         "archive": [
             archive.status_code,
@@ -205,7 +209,16 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
                 assert foreign_job.json() == unknown_job.json()
 
                 unknown = str(uuid4())
-                for suffix in ("", "/archive", "/manifest", "/index", "/versions", "/sections"):
+                for suffix in (
+                    "",
+                    "/archive",
+                    "/manifest",
+                    "/index",
+                    "/versions",
+                    "/sections",
+                    "/nodes/1",
+                    "/content",
+                ):
                     foreign = api.get(f"/v1/ai/drafts/{draft['id']}{suffix}", headers=other)
                     missing = api.get(f"/v1/ai/drafts/{unknown}{suffix}", headers=other)
                     owner_missing = api.get(f"/v1/ai/drafts/{unknown}{suffix}", headers=own)
@@ -249,6 +262,13 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
             assert status == 200 and index["draft"] == draft
             assert index["data"]["toc"] is None
             assert index["data"]["sections"]["items"][0]["ref"] == "Mini"
+            status, node = after["node"]
+            assert status == 200 and node["draft"] == draft
+            status, content = after["content"]
+            assert status == 200 and content["draft"] == draft
+            (passage,) = content["data"]["passages"]
+            assert passage["text"] == "AB"
+            assert node["data"]["node"] == passage["tokens"][0]["node"] == 1
             status, sections = after["sections"]
             assert status == 200 and sections["draft"] == draft
             assert [item["ref"] for item in sections["data"]["items"]] == ["Mini"]
@@ -348,7 +368,7 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
             )
             assert logged_out.status_code == 204
             with TestClient(app) as api:
-                for view in ("manifest", "index", "versions", "sections"):
+                for view in ("manifest", "index", "versions", "sections", "nodes/1", "content"):
                     revoked = api.get(f"/v1/ai/drafts/{draft['id']}/{view}", headers=own)
                     assert revoked.status_code == 401
         finally:

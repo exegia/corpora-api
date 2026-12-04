@@ -1127,6 +1127,51 @@ async def get_working_draft_sections(
     )
 
 
+@app.get(
+    "/v1/ai/drafts/{draft_id}/nodes/{node}",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_node(
+    draft_id: str, node: int, response: Response, user_id: Annotated[str, Depends(require_user)]
+) -> dict[str, Any]:
+    """Read one Text-Fabric node from the owned draft revision."""
+    if node < 1:
+        raise HTTPException(status_code=422, detail="Expected a positive node ID")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(draft_store.read_view, user_id, draft_id, "node", node=node)
+
+
+@app.get(
+    "/v1/ai/drafts/{draft_id}/content",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_content(
+    draft_id: str,
+    response: Response,
+    user_id: Annotated[str, Depends(require_user)],
+    ref: str | None = None,
+    fmt: str | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Read a page of passages with Text-Fabric node IDs from the owned draft revision."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(
+        draft_store.read_view,
+        user_id,
+        draft_id,
+        "content",
+        ref=ref,
+        fmt=fmt,
+        offset=offset,
+        limit=limit,
+    )
+
+
 @app.get("/v1/ai/drafts/{draft_id}/archive", tags=["ai"], responses=_STORAGE_DETAIL_RESPONSES)
 async def download_working_draft(
     draft_id: str, user_id: Annotated[str, Depends(require_user)]

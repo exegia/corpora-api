@@ -128,6 +128,8 @@ def test_ingestion_rejects_inactive_or_uncheckable_sessions(
         ("GET", "/v1/ai/drafts/00000000-0000-0000-0000-000000000000/manifest"),
         ("GET", "/v1/ai/drafts/00000000-0000-0000-0000-000000000000/index"),
         ("GET", "/v1/ai/drafts/00000000-0000-0000-0000-000000000000/versions"),
+        ("GET", "/v1/ai/drafts/00000000-0000-0000-0000-000000000000/nodes/1"),
+        ("GET", "/v1/ai/drafts/00000000-0000-0000-0000-000000000000/content"),
         ("GET", "/v1/ai/drafts/00000000-0000-0000-0000-000000000000/sections"),
     ],
 )

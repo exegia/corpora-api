@@ -274,7 +274,41 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
         assert missing_section.json() == {"detail": "Draft section not found"}
         for invalid in ({"limit": 0}, {"limit": 201}, {"offset": -1}):
             assert api.get(sections_url, headers=own_headers, params=invalid).status_code == 422
+        base = f"/v1/ai/drafts/{first['id']}"
+        offset = 0
+        for node_id, slot_id, word in ((4, 1, "A"), (5, 2, "B")):
+            page = api.get(
+                base + "/content",
+                headers=own_headers,
+                params={"ref": parent, "fmt": "text-orig-full", "offset": offset, "limit": 1},
+            )
+            assert page.status_code == 200 and page.json()["draft"] == first
+            assert page.headers["cache-control"] == "private, no-store"
+            content = page.json()["data"]
+            assert content["total"] == 2 and content["offset"] == offset
+            (passage,) = content["passages"]
+            assert passage["node"] == node_id and passage["text"] == word
+            (token,) = passage["tokens"]
+            assert token["node"] == slot_id and token["text"] == word
+            for entry, otype in ((passage, "chapter"), (token, "word")):
+                detail = api.get(f"{base}/nodes/{entry['node']}", headers=own_headers)
+                assert detail.status_code == 200 and detail.json()["draft"] == first
+                assert detail.headers["cache-control"] == "private, no-store"
+                item = detail.json()["data"]
+                assert (item["node"], item["otype"]) == (entry["node"], otype)
+            offset = content["next_offset"]
+            assert offset == (1 if slot_id == 1 else None)
+        for path, status in (
+            ("/content?ref=missing", 404),
+            ("/nodes/99999", 404),
+            ("/nodes/0", 422),
+            ("/content?offset=-1", 422),
+            ("/content?limit=201", 422),
+        ):
+            assert api.get(base + path, headers=own_headers).status_code == status
         view_urls = {
+            "nodes/1": base + "/nodes/1",
+            "content": base + "/content",
             "manifest": manifest_url,
             "index": index_url,
             "versions": versions_url,
@@ -320,7 +354,8 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
         for view, url in view_urls.items():
             unreadable = api.get(url, headers=own_headers)
             assert unreadable.status_code == 422
-            assert unreadable.json() == {"detail": f"Working draft {view} is unreadable"}
+            label = "node" if view == "nodes/1" else view
+            assert unreadable.json() == {"detail": f"Working draft {label} is unreadable"}
         empty_archive = io.BytesIO()
         with zipfile.ZipFile(empty_archive, "w"):
             pass
