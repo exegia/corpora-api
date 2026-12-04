@@ -106,6 +106,7 @@ from corpora_api.models import (
     DraftCreateRequest,
     DraftInfo,
     DraftListResponse,
+    DraftReadResponse,
     ErrorResponse,
     IngestCreated,
     IngestJobStatus,
@@ -1051,6 +1052,21 @@ async def get_working_draft(
     response.headers["Cache-Control"] = "private, no-store"
     head = await run_in_threadpool(draft_store.resolve, user_id, draft_id)
     return draft_store._info(head)
+
+
+@app.get(
+    "/v1/ai/drafts/{draft_id}/manifest",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    summary="Read a working draft manifest",
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_manifest(
+    draft_id: str, response: Response, user_id: Annotated[str, Depends(require_user)]
+) -> dict[str, Any]:
+    """Return the owner's draft metadata and the manifest from its verified archive revision."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(draft_store.manifest, user_id, draft_id)
 
 
 @app.get("/v1/ai/drafts/{draft_id}/archive", tags=["ai"], responses=_STORAGE_DETAIL_RESPONSES)
