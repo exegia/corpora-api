@@ -122,6 +122,7 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.yml", f"name: Mini\nversion: '{version}'\nformat: corpus\n")
+        archive.writestr("toc.yml", "books:\n  - title: First Book\n    ref: Mini\n")
         for path in root.rglob("*"):
             if path.is_file():
                 archive.write(path, f"corpora/{path.relative_to(root)}")
@@ -207,10 +208,25 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
             "data": {"name": "Mini", "version": version, "format": "corpus"},
         }
         assert manifest.headers["cache-control"] == "private, no-store"
-        hidden = api.get(manifest_url, headers=foreign_headers)
-        unknown = api.get(f"/v1/ai/drafts/{uuid4()}/manifest", headers=foreign_headers)
-        assert hidden.status_code == unknown.status_code == 404
-        assert hidden.content == unknown.content
+        index_url = f"/v1/ai/drafts/{first['id']}/index"
+        index = api.get(index_url, headers=own_headers)
+        assert index.status_code == 200, index.text
+        assert index.headers["cache-control"] == "private, no-store"
+        assert index.json()["draft"] == manifest.json()["draft"]
+        data = index.json()["data"]
+        assert data["toc"] == {"books": [{"title": "First Book", "ref": "Mini"}]}
+        assert data["sections"]["levels"] == ["book"]
+        (book,) = data["sections"]["items"]
+        assert (book["ref"], book["otype"], book["words"]) == ("Mini", "book", 2)
+        assert {row["type"]: (row["count"], row["is_slot"]) for row in data["node_types"]} == {
+            "book": (1, False),
+            "word": (2, True),
+        }
+        for view in ("manifest", "index"):
+            hidden = api.get(f"/v1/ai/drafts/{first['id']}/{view}", headers=foreign_headers)
+            unknown = api.get(f"/v1/ai/drafts/{uuid4()}/{view}", headers=foreign_headers)
+            assert hidden.status_code == unknown.status_code == 404
+            assert hidden.content == unknown.content
         exported = api.get(f"/v1/ai/drafts/{first['id']}/archive", headers=own_headers)
         other = api.get(f"/v1/ai/drafts/{first['id']}", headers=foreign_headers)
         unauthenticated = api.get("/v1/ai/drafts")
@@ -232,18 +248,23 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(
     with TestClient(app) as api:
         stored_head = heads[(owner, first["corpus"])]
         stored_head["version"] = "99.0"
-        mismatch = api.get(manifest_url, headers=own_headers)
-        assert mismatch.status_code == 409
-        assert mismatch.json() == {"detail": "Working draft manifest version mismatch"}
+        for url in (manifest_url, index_url):
+            mismatch = api.get(url, headers=own_headers)
+            assert mismatch.status_code == 409
+            assert mismatch.json() == {"detail": "Working draft manifest version mismatch"}
         stored_head["version"] = version
         objects[next(iter(objects))] = b"tampered"
-        mismatch = api.get(manifest_url, headers=own_headers)
-        assert mismatch.status_code == 409
-        assert mismatch.json() == {"detail": "Working draft archive digest mismatch"}
+        for url in (manifest_url, index_url):
+            mismatch = api.get(url, headers=own_headers)
+            assert mismatch.status_code == 409
+            assert mismatch.json() == {"detail": "Working draft archive digest mismatch"}
         stored_head["digest"] = "sha256:" + hashlib.sha256(b"tampered").hexdigest()
         unreadable = api.get(manifest_url, headers=own_headers)
         assert unreadable.status_code == 422
         assert unreadable.json() == {"detail": "Working draft manifest is unreadable"}
+        unreadable_index = api.get(index_url, headers=own_headers)
+        assert unreadable_index.status_code == 422
+        assert unreadable_index.json() == {"detail": "Working draft index is unreadable"}
         stored_head["digest"] = first["digest"]
     with pytest.raises(HTTPException) as mismatch:
         second._download(second.resolve(owner, first["id"]))

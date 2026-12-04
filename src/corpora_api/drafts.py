@@ -149,17 +149,21 @@ class DraftStore:
             raise HTTPException(status_code=404, detail="Working draft not found")
         return self._head(row, owner, draft_id)
 
-    def manifest(self, owner: str, draft_id: str) -> dict[str, Any]:
+    def read_view(
+        self, owner: str, draft_id: str, view: Literal["manifest", "index"]
+    ) -> dict[str, Any]:
         head = self.resolve(owner, draft_id)
         archive = self._download(head)
         try:
-            manifest = run_corpus(archive, "view", view="manifest")
+            data = run_corpus(archive, "draft_view", view=view, version=head.version)
         except CorpusProcessError as error:
+            if error.kind == "version":
+                raise HTTPException(
+                    status_code=409, detail="Working draft manifest version mismatch"
+                ) from error
             status = {"too_large": 413, "unavailable": 503}.get(error.kind, 422)
-            raise HTTPException(status, detail="Working draft manifest is unreadable") from error
-        if str(manifest.get("version") or "") != head.version:
-            raise HTTPException(409, detail="Working draft manifest version mismatch")
-        return {"draft": self._info(head), "data": manifest}
+            raise HTTPException(status, detail=f"Working draft {view} is unreadable") from error
+        return {"draft": self._info(head), "data": data}
 
     def list(self, owner: str, limit: int, offset: int) -> dict[str, Any]:
         self._require_capability(owner)
