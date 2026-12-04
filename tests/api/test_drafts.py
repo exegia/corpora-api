@@ -57,7 +57,8 @@ def test_concurrent_draft_creation_reuses_the_same_immutable_object(monkeypatch)
             return {"draft_api": 1}
         assert action == "provision"
         with lock:
-            if not heads:
+            created = not heads
+            if created:
                 heads.update(
                     {
                         **{
@@ -69,7 +70,7 @@ def test_concurrent_draft_creation_reuses_the_same_immutable_object(monkeypatch)
                         "state": "draft",
                     }
                 )
-            return dict(heads)
+            return {"head": dict(heads), "created": created}
 
     monkeypatch.setattr(store, "resolve", missing)
     monkeypatch.setattr(store, "_rpc", rpc)
@@ -84,7 +85,8 @@ def test_concurrent_draft_creation_reuses_the_same_immutable_object(monkeypatch)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: store.create(owner, job, Jobs(), Validator()), range(2)))
-    assert results[0] == results[1]
+    assert results[0][0] == results[1][0]
+    assert {created for _, created in results} == {True, False}
     assert len(objects) == 1
 
 
@@ -123,6 +125,16 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(monkey
 
     def respond(request: httpx.Request) -> httpx.Response:
         assert request.headers["authorization"] == "Bearer placeholder-service-key"
+        if request.url.path.endswith("/rpc/corpora_ai_provision_draft"):
+            body = json.loads(request.content)
+            user, payload = body["p_owner"], body["p_payload"]
+            row = {**payload, "owner": user, "state": "draft"}
+            row.pop("job_id")
+            row.pop("name")
+            key = (user, row["corpus"])
+            created = key not in heads
+            result = {"head": heads.setdefault(key, row), "created": created}
+            return httpx.Response(200, json=result)
         if request.url.path.endswith("/rpc/corpora_ai_storage"):
             body = json.loads(request.content)
             action, user, payload = body["p_action"], body["p_owner"], body["p_payload"]
@@ -133,12 +145,6 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(monkey
                 return (
                     httpx.Response(200, json=row) if row else httpx.Response(200, content=b"null")
                 )
-            if action == "provision":
-                row = {**payload, "owner": user, "state": "draft"}
-                row.pop("job_id")
-                row.pop("name")
-                heads.setdefault((user, row["corpus"]), row)
-                return httpx.Response(200, json=heads[(user, row["corpus"])])
             if action == "drafts":
                 return httpx.Response(200, json=[v for (u, _), v in heads.items() if u == user])
             raise AssertionError(action)
@@ -165,12 +171,7 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(monkey
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "placeholder-service-key")
     client = httpx.Client(transport=httpx.MockTransport(respond))
     validator = ValidationBridge()
-    first = DraftStore(client).create(owner, job, Jobs(), validator)
-    assert DraftStore(client).create(owner, job, Jobs(), validator) == first
-    second = DraftStore(client)
-    assert second.list(owner, 50, 0)["drafts"] == [first]
-    assert second._download(second.resolve(owner, first["id"])) == archive_data
-    monkeypatch.setattr(app_module, "draft_store", second)
+    monkeypatch.setattr(app_module, "draft_store", DraftStore(client))
     monkeypatch.setattr(app_module, "conversion_artifact_store", Jobs())
     monkeypatch.setattr(app_module, "validator", validator)
 
@@ -185,13 +186,18 @@ def test_private_draft_lifecycle_survives_new_store_and_detects_tampering(monkey
         own_headers = {"Authorization": f"Bearer {owner}"}
         foreign_headers = {"Authorization": f"Bearer {foreign}"}
         created = api.post("/v1/ai/drafts", json={"job_id": job}, headers=own_headers)
+        assert created.status_code == 201, created.text
+        first = created.json()
+        second = DraftStore(client)
+        monkeypatch.setattr(app_module, "draft_store", second)
+        retried = api.post("/v1/ai/drafts", json={"job_id": job}, headers=own_headers)
         foreign_create = api.post("/v1/ai/drafts", json={"job_id": job}, headers=foreign_headers)
         listed = api.get("/v1/ai/drafts", headers=own_headers)
         info = api.get(f"/v1/ai/drafts/{first['id']}", headers=own_headers)
         exported = api.get(f"/v1/ai/drafts/{first['id']}/archive", headers=own_headers)
         other = api.get(f"/v1/ai/drafts/{first['id']}", headers=foreign_headers)
         unauthenticated = api.get("/v1/ai/drafts")
-    assert created.json() == first
+    assert (retried.status_code, retried.json()) == (200, first)
     assert listed.json()["drafts"] == [first]
     assert info.json() == first
     assert exported.content == archive_data
@@ -240,7 +246,7 @@ def test_existing_draft_retry_revalidates_downloaded_conversion(monkeypatch):
     data = [b"valid"]
     jobs = SimpleNamespace(fetch=lambda *_args: ("source.corpus", data[0]))
     validator = SimpleNamespace(validate=lambda _name, content: {"valid": content == b"valid"})
-    assert store.create(owner, job, jobs, validator) == {"id": "existing"}
+    assert store.create(owner, job, jobs, validator) == ({"id": "existing"}, False)
     data[0] = b"tampered"
     with pytest.raises(HTTPException) as caught:
         store.create(owner, job, jobs, validator)

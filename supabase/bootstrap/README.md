@@ -110,6 +110,11 @@ initializer creates that bucket as private through the Storage API. The RPC
 reports no draft capability, and the draft API returns 503, until the bucket
 exists and is private.
 
+Migration `20261204090000_draft_creation_status.sql` adds the service-only
+`corpora_ai_provision_draft(uuid,jsonb)` RPC. It takes the registry's existing
+document lock so exactly one caller receives HTTP 201. A retry receives HTTP 200
+with the same draft. Apply this migration before deploying the updated API.
+
 The historical `20261115042900_legacy_ai_draft_registry.sql` predates the
 baseline and is never copied. Do not replay it: it changes existing policies and
 writes directly to Supabase-managed Storage tables. The new migration refuses to

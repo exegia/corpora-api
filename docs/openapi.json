@@ -5622,6 +5622,16 @@
                 }
               }
             },
+            "description": "Existing draft for the same conversion job"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftInfo"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "401": {
