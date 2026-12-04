@@ -497,3 +497,9 @@ Keep sanitized evidence and report incomplete cleanup. Preserve production audit
 history and permanent server configuration. See [QA testing](https://docs.exegia.co/core/qa-testing).
 
 For a new disposable Supabase development database, see the [fresh bootstrap guide](supabase/bootstrap/README.md).
+
+## Private Doc4CF reports
+
+Connect an MCP client to `/v1/doc4cf/mcp/` with an active Supabase user bearer token. Use `create_corpus_report` to import a TF ZIP and `read_corpus_report` to retrieve the saved export. HTTP clients can use `POST /v1/doc4cf/reports` and `GET /v1/doc4cf/reports/{cache_key}`. Reports are stored per owner after applying the Doc4CF reports migration.
+
+The Doc4CF worker and generated report types share a separate core revision. The existing converter tools retain their established pin. The Docker build installs Doc4CF in a separate Python 3.13 environment because its Context-Fabric dependency differs from the API validator.

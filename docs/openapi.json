@@ -2314,6 +2314,122 @@
         "title": "DiscoveryRevision",
         "type": "object"
       },
+      "Doc4cfReport": {
+        "additionalProperties": false,
+        "properties": {
+          "archive_base64": {
+            "title": "Archive Base64",
+            "type": "string"
+          },
+          "cache_key": {
+            "title": "Cache Key",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "source_digest": {
+            "title": "Source Digest",
+            "type": "string"
+          },
+          "validation_passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation Passed"
+          }
+        },
+        "required": [
+          "cache_key",
+          "source_digest",
+          "operation",
+          "archive_base64",
+          "validation_passed"
+        ],
+        "title": "Doc4cfReport",
+        "type": "object"
+      },
+      "Doc4cfRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "archive_base64": {
+            "maxLength": 4000000,
+            "minLength": 1,
+            "title": "Archive Base64",
+            "type": "string"
+          },
+          "context_archive_base64": {
+            "anyOf": [
+              {
+                "maxLength": 4000000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Archive Base64"
+          },
+          "context_key": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Key"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "operation": {
+            "enum": [
+              "inventory",
+              "validate-tei",
+              "site",
+              "markdown",
+              "analyze"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          }
+        },
+        "required": [
+          "operation",
+          "archive_base64"
+        ],
+        "title": "Doc4cfRequest",
+        "type": "object"
+      },
       "DraftCreateRequest": {
         "properties": {
           "job_id": {
@@ -9690,6 +9806,126 @@
         "summary": "Patch Visibility",
         "tags": [
           "Corpora"
+        ]
+      }
+    },
+    "/v1/doc4cf/reports": {
+      "post": {
+        "description": "Import a TF ZIP and export the resulting Doc4CF artifacts as a ZIP.",
+        "operationId": "create_doc4cf_report_v1_doc4cf_reports_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-AI-Api-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Ai-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Doc4cfRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Doc4cfReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Create Doc4Cf Report",
+        "tags": [
+          "doc4cf"
+        ]
+      }
+    },
+    "/v1/doc4cf/reports/{cache_key}": {
+      "get": {
+        "description": "Retrieve an immutable report owned by the signed-in user.",
+        "operationId": "read_doc4cf_report_v1_doc4cf_reports__cache_key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cache_key",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Cache Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Doc4cfReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Read Doc4Cf Report",
+        "tags": [
+          "doc4cf"
         ]
       }
     },

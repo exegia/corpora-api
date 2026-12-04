@@ -7,6 +7,7 @@ import logging
 import os
 import secrets
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
@@ -20,6 +21,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastmcp import FastMCP
 from starlette.background import BackgroundTask
 
+from corpora_api import doc4cf_routes
 from corpora_api.auth import (
     SessionCheckUnavailable,
     UserAuthError,
@@ -158,6 +160,9 @@ corpus_storage = CorpusStorage()
 draft_store = DraftStore()
 logger = logging.getLogger(__name__)
 mcp = FastMCP("Corpora checks and Text-Fabric validator")
+report_mcp = FastMCP("Private Doc4CF reports")
+doc4cf_routes.register_tools(report_mcp)
+report_mcp_app = report_mcp.http_app(path="/", stateless_http=True)
 mcp_app = mcp.http_app(path="/", stateless_http=True)
 USER_AUTH_PATHS = frozenset({"/v1/auth/me", "/v1/validate", "/v1/storage"})
 
@@ -165,6 +170,7 @@ USER_AUTH_PATHS = frozenset({"/v1/auth/me", "/v1/validate", "/v1/storage"})
 def user_auth_path(path: str) -> bool:
     return (
         path in USER_AUTH_PATHS
+        or path.startswith("/v1/doc4cf/")
         or path.startswith("/v1/storage/")
         or path == "/v1/ai/drafts"
         or path.startswith("/v1/ai/drafts/")
@@ -181,6 +187,12 @@ def user_auth_path(path: str) -> bool:
     )
 
 
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    async with mcp_app.lifespan(application), report_mcp_app.lifespan(application):
+        yield
+
+
 app = FastAPI(
     title="Corpora API",
     summary="Source-bound text checks from corpora-core",
@@ -191,7 +203,7 @@ app = FastAPI(
         "TEI, EPUB, and PDF conversion endpoints return bounded ZIP bundles."
     ),
     version="0.1.0",
-    lifespan=mcp_app.lifespan,
+    lifespan=lifespan,
     openapi_url="/v1/openapi.json",
     docs_url="/v1/docs",
     redoc_url=None,
@@ -201,6 +213,7 @@ app = FastAPI(
     ],
 )
 app.include_router(project_corpora_router)
+app.include_router(doc4cf_routes.router)
 app.include_router(project_members_router)
 app.include_router(project_link_router)
 app.include_router(project_discovery_router)
@@ -250,6 +263,7 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
 
     if (
         request.url.path == "/v1/ingest"
+        or request.url.path.startswith("/v1/doc4cf/")
         or request.url.path.startswith("/v1/ingest/")
         or request.url.path == "/v1/ai/drafts"
         or request.url.path.startswith("/v1/ai/drafts/")
@@ -266,7 +280,10 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
     context_token = current_user_id.set(claims["sub"])
     credential_context = current_user_token.set(credential)
     try:
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith("/v1/doc4cf/"):
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
     finally:
         current_user_token.reset(credential_context)
         current_user_id.reset(context_token)
@@ -1639,6 +1656,7 @@ def text_fabric_checker() -> str:
 
 
 app.mount("/v1/mcp", mcp_app)
+app.mount("/v1/doc4cf/mcp", report_mcp_app)
 
 
 def public_openapi() -> dict[str, Any]:
