@@ -363,7 +363,23 @@ privacy at sensitive operations. Its server-only read and provisioning credentia
 are never returned to API clients.
 
 Authenticated `/v1/ai/drafts` endpoints create, list, inspect and export private
-working drafts from a caller-owned completed conversion. Each new request also
+working drafts from a caller-owned completed conversion.
+`GET /v1/ai/drafts/{draft_id}/manifest` returns the draft metadata in `draft`
+and the manifest from that archive revision in `data`.
+`GET /v1/ai/drafts/{draft_id}/index` returns the same revision metadata alongside
+its table of contents (`toc`), section hierarchy (`sections`), and node-type
+statistics (`node_types`) in `data`. If the archive omits `toc.yml`, `toc` is null.
+`GET /v1/ai/drafts/{draft_id}/versions` returns the saved entries from that
+revision's `history.yml` in archive order in `data.versions`. If the history is
+missing, empty or unreadable, the response contains one `packaged` entry derived
+from the manifest.
+`GET /v1/ai/drafts/{draft_id}/sections` lists top-level sections. Pass an item's
+`ref` as `parent` to list its children. Use `data.next_offset` as the next
+`offset` until it is null. The default page size is 50 and the maximum is 200.
+`GET /v1/ai/drafts/{draft_id}/content` pages through passages with optional `ref` and
+`fmt`, using the same `offset` and `limit` bounds. Use a passage or token node ID
+with `GET /v1/ai/drafts/{draft_id}/nodes/{node}` to inspect it in the same revision.
+Each new request also
 checks that its Supabase session remains active using `SUPABASE_INGEST_API_KEY`;
 an unavailable session check fails closed. A request admitted before sign-out may
 finish afterwards. These routes require the server-only
