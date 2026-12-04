@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -168,9 +169,18 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
             assert uploaded.status_code in (200, 201)
 
             with TestClient(app) as api:
-                created = api.post("/v1/ai/drafts", json={"job_id": job}, headers=own)
-                assert created.status_code == 200, created.text
+                with ThreadPoolExecutor(max_workers=2) as workers:
+                    pending = [
+                        workers.submit(api.post, "/v1/ai/drafts", json={"job_id": job}, headers=own)
+                        for _ in range(2)
+                    ]
+                    concurrent, created = sorted(
+                        (request.result() for request in pending),
+                        key=lambda result: result.status_code,
+                    )
+                assert created.status_code == 201, created.text
                 draft = created.json()
+                assert (concurrent.status_code, concurrent.json()) == (200, draft)
                 draft_key = f"{owner_id}/ai/{draft['id']}/{draft['revision']}.corpus"
                 assert draft["digest"] == digest
                 assert draft["corpus"] == "draft:" + draft["id"]
@@ -229,6 +239,13 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
                 (draft["id"],),
             ).fetchone()
             assert row == (owner_id, job, digest, draft_key, "Mini")
+            for role in ("anon", "authenticated", "service_role"):
+                allowed = db.execute(
+                    "SELECT has_function_privilege(%s, "
+                    "'public.corpora_ai_provision_draft(uuid,jsonb)', 'EXECUTE')",
+                    (role,),
+                ).fetchone()
+                assert allowed == (role == "service_role",)
 
             # Browser roles cannot reach the registry, the RPC or the archives.
             for key in (anon, owner_token, outsider_token):
