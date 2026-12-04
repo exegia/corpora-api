@@ -14,7 +14,7 @@ import tempfile
 import threading
 import zipfile
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import HTTPException
 
@@ -23,6 +23,7 @@ from corpora_api.doc4cf_store import Doc4cfReport, ReportStore
 from corpora_api.tf_check import MAX_ARCHIVE_BYTES, MAX_FILES, MAX_UNPACKED_BYTES
 
 Operation = Literal["inventory", "validate-tei", "site", "markdown", "analyze"]
+_OPERATION_NAMES = {name: name for name in get_args(Operation)}
 _WORKERS = threading.BoundedSemaphore(2)
 WORKER_VERSION = "0d9678925fcef76ba8ff18111fcc3d066cb2fa0c"
 PROVIDER_KEYS = {
@@ -54,12 +55,16 @@ def _stage(data: bytes, directory: Path) -> None:
                 path = PurePosixPath(entry.filename)
                 if path.parent != roots[0] or path.suffix != ".tf":
                     continue
+                feature = path.stem
+                destination = (directory / path.name).resolve()
                 if (
-                    not re.fullmatch(r"[\w.-]+\.tf", path.name)
+                    destination.parent != directory.resolve()
+                    or not 1 <= len(feature) <= 240
+                    or not all(ch.isalnum() or ch in "._-" for ch in feature)
                     or (entry.external_attr >> 16) & 0o170000 == 0o120000
                 ):
                     raise HTTPException(422, "Invalid TF feature file")
-                with (directory / path.name).open("xb") as dest, source.open(entry) as src:
+                with destination.open("xb") as dest, source.open(entry) as src:
                     shutil.copyfileobj(src, dest)
     except (CorpusInventoryError, ValueError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
         raise HTTPException(422, "Unreadable TF archive") from exc
@@ -78,8 +83,8 @@ def _import_context(data: bytes, target: Path) -> None:
                 raise ValueError("missing or duplicate context record")
             if sum(item.file_size for item in selected) > MAX_ARCHIVE_BYTES:
                 raise ValueError("context exceeds import limit")
-            for item in selected:
-                (target / item.filename).write_bytes(source.read(item))
+            for name in names:
+                (target / name).write_bytes(source.read(name))
     except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
         raise HTTPException(422, "Invalid Doc4CF context archive") from exc
 
@@ -117,7 +122,7 @@ def generate(
     if any((model, provider, provider_key)) or operation == "analyze":
         if (
             not model
-            or len(model) > 200
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9./_:@+-]{0,199}", model)
             or provider not in PROVIDER_KEYS
             or not provider_key
             or operation in ("inventory", "validate-tei")
@@ -184,7 +189,7 @@ def _generate(
             sys.executable,
             str(Path(__file__).with_name("doc4cf_worker.py")),
             binary,
-            operation,
+            _OPERATION_NAMES[operation],
             str(source),
             str(output),
         ]
@@ -194,7 +199,8 @@ def _generate(
             _import_context(context_archive, context_dir)
             cmd.extend(["--context-dir", str(context_dir)])
         if model and provider and provider_key:
-            cmd.extend(["--model", model, "--provider", provider])
+            env["DOC4CF_REQUEST_MODEL"] = model
+            env["DOC4CF_REQUEST_PROVIDER"] = provider
             env[PROVIDER_KEYS[provider]] = provider_key
         with subprocess.Popen(
             cmd,

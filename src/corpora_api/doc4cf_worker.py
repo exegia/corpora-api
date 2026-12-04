@@ -10,7 +10,12 @@ def main() -> None:
     resource.setrlimit(resource.RLIMIT_FSIZE, (16_000_000, 16_000_000))
     if sys.platform.startswith("linux"):
         resource.setrlimit(resource.RLIMIT_AS, (1_500_000_000, 1_500_000_000))
-    os.execv(sys.argv[1], sys.argv[1:])
+    args = sys.argv[1:]
+    model = os.environ.pop("DOC4CF_REQUEST_MODEL", None)
+    if model:
+        provider = os.environ.pop("DOC4CF_REQUEST_PROVIDER")
+        args.extend([f"--model={model}", f"--provider={provider}"])
+    os.execv(args[0], args)
 
 
 if __name__ == "__main__":
