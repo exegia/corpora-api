@@ -48,11 +48,15 @@ class DraftStore:
 
     def _rpc(self, action: str, owner: str, payload: dict[str, Any]) -> Any:
         url, headers = self._config()
+        if action == "provision":
+            function = "corpora_ai_provision_draft"
+            arguments = {"p_owner": owner, "p_payload": payload}
+        else:
+            function = "corpora_ai_storage"
+            arguments = {"p_owner": owner, "p_payload": payload, "p_action": action}
         try:
             response = self.client.post(
-                url + "/rest/v1/rpc/corpora_ai_storage",
-                headers=headers,
-                json={"p_action": action, "p_owner": owner, "p_payload": payload},
+                f"{url}/rest/v1/rpc/{function}", headers=headers, json=arguments
             )
             value = response.json()
         except (httpx.HTTPError, ValueError) as error:
@@ -157,7 +161,9 @@ class DraftStore:
             "next_offset": offset + limit if len(heads) > limit else None,
         }
 
-    def create(self, owner: str, job_id: str, jobs: Any, validator: Any) -> dict[str, Any]:
+    def create(
+        self, owner: str, job_id: str, jobs: Any, validator: Any
+    ) -> tuple[dict[str, Any], bool]:
         try:
             owner, job_id = str(UUID(owner)), str(UUID(job_id))
         except ValueError as error:
@@ -176,7 +182,7 @@ class DraftStore:
             raise HTTPException(status_code=422, detail="Conversion archive is invalid")
         document_id = str(uuid5(NAMESPACE_URL, json.dumps(["ai-draft", owner, job_id])))
         try:
-            return self._info(self.resolve(owner, document_id))
+            return self._info(self.resolve(owner, document_id)), False
         except HTTPException as error:
             if error.status_code != 404:
                 raise
@@ -220,7 +226,7 @@ class DraftStore:
         if response.status_code not in (200, 201, 400, 409):
             raise HTTPException(status_code=503, detail="Working draft archive could not be staged")
         self._download(head)
-        row = self._rpc(
+        result = self._rpc(
             "provision",
             owner,
             {
@@ -229,4 +235,8 @@ class DraftStore:
                 "name": str(manifest.get("name") or name)[:512],
             },
         )
-        return self._info(self._head(row, owner, document_id))
+        if not isinstance(result, dict) or not isinstance(result.get("created"), bool):
+            raise HTTPException(
+                status_code=503, detail="Working draft storage returned invalid data"
+            )
+        return self._info(self._head(result.get("head"), owner, document_id)), result["created"]

@@ -1003,15 +1003,24 @@ _STORAGE_DETAIL_RESPONSES = {
 
 
 @app.post(
-    "/v1/ai/drafts", tags=["ai"], response_model=DraftInfo, responses=_STORAGE_DETAIL_RESPONSES
+    "/v1/ai/drafts",
+    tags=["ai"],
+    response_model=DraftInfo,
+    status_code=201,
+    responses={
+        **_STORAGE_DETAIL_RESPONSES,
+        200: {"model": DraftInfo, "description": "Existing draft for the same conversion job"},
+    },
 )
 async def create_working_draft(
     body: DraftCreateRequest, response: Response, user_id: Annotated[str, Depends(require_user)]
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "private, no-store"
-    return await run_in_threadpool(
+    info, created = await run_in_threadpool(
         draft_store.create, user_id, body.job_id, conversion_artifact_store, validator
     )
+    response.status_code = 201 if created else 200
+    return info
 
 
 @app.get(
