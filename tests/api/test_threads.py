@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
+import anyio
 import httpx
 import pytest
 from fastapi import HTTPException
@@ -321,3 +323,51 @@ def test_managed_thread_carries_claims_and_rechecks_read_access(setup_threads, m
         assert api.get(path + "/messages", headers=owner).status_code == 404
         monkeypatch.setattr(app_module, "ingest_session_active", lambda _: False)
         assert api.get(path, headers=owner).status_code == 401
+
+
+def test_managed_thread_writes_with_one_worker(setup_threads, monkeypatch):
+    from corpora_api import ai_validation, corpus_detail_api, threads
+
+    corpus = "corpus:00000000-0000-4000-8000-000000000042"
+    response, _ = app_module.corpus_storage.open_download(ALICE, "first")
+    data = response.content
+    head = SimpleNamespace(
+        commit_sha="a" * 40, archive_size=len(data), archive_sha256=hashlib.sha256(data).hexdigest()
+    )
+    access = SimpleNamespace(row=SimpleNamespace(state="ready"), head=head)
+    monkeypatch.setattr(ai_validation, "read_access", lambda claims, corpus_id: access)
+
+    async def transfer(row, revision, path, *, sink, **kwargs):
+        await sink(data)
+
+    monkeypatch.setattr(corpus_detail_api.hub_reader, "transfer_authorized", transfer)
+
+    async def bounded_validate(claims, scope):
+        # Bound the wait for a second worker if the caller regresses to holding the only token.
+        with anyio.fail_after(10):
+            return await ai_validation.validate_hub_scope(claims, scope)
+
+    monkeypatch.setattr(threads, "validate_hub_scope", bounded_validate)
+
+    async def set_one_worker():
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+
+    scope = {
+        "corpus": corpus,
+        "corpus_revision": head.commit_sha,
+        "level": "word",
+        "node_id": 1,
+        "label": "word",
+        "version": "1.0",
+    }
+    headers = {"Authorization": "Bearer alice-token"}
+    with TestClient(app) as api:
+        api.portal.call(set_one_worker)
+        created = api.post("/v1/ai/threads", json={"scope": scope}, headers=headers)
+        assert created.status_code == 200, created.text
+        path = "/v1/ai/threads/" + created.json()["id"]
+        fork = api.post(path + "/sections", json={"scope": scope}, headers=headers)
+        assert fork.status_code == 200, fork.text
+        message = {"section_id": fork.json()["sections"][-1]["id"], "content": "hello"}
+        appended = api.post(path + "/messages", json=message, headers=headers)
+        assert appended.status_code == 200, appended.text

@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import base64
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
-from anyio.from_thread import run
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from corpora_api.ai_validation import (
     ready_hub_access,
@@ -67,12 +67,12 @@ class ThreadService:
         else:
             scope_archive(self.storage, self.jobs, owner, corpus, self.validator, self.drafts)
 
-    def _validate(self, owner: str, scope: AINodeScope) -> None:
+    async def _validate(self, owner: str, scope: AINodeScope) -> None:
         if scope.corpus.startswith("corpus:"):
-            result = run(validate_hub_scope, self.claims, scope)
+            result = await validate_hub_scope(self.claims, scope)
         else:
-            result = validate_scope(
-                self.storage, self.jobs, owner, scope, self.validator, self.drafts
+            result = await run_in_threadpool(
+                validate_scope, self.storage, self.jobs, owner, scope, self.validator, self.drafts
             )
         if isinstance(result, JSONResponse):
             raise ScopeConflict(result)
@@ -93,28 +93,30 @@ class ThreadService:
         ):
             raise HTTPException(413, "Thread capacity reached; start a new thread")
 
-    def _update(
-        self, owner: str, thread_id: str, change: Callable[[ThreadState], None]
+    async def _update(
+        self, owner: str, thread_id: str, change: Callable[[ThreadState], Awaitable[None]]
     ) -> ThreadState:
         for _ in range(5):
-            record = self._record(owner, thread_id)
-            self._access(owner, record.corpus)
+            record = await run_in_threadpool(self._record, owner, thread_id)
+            await run_in_threadpool(self._access, owner, record.corpus)
             before = record.data.model_dump_json()
-            change(record.data)
+            await change(record.data)
             self._bounded(record.data)
-            if before == record.data.model_dump_json() or self.store.replace(record):
+            if before == record.data.model_dump_json() or await run_in_threadpool(
+                self.store.replace, record
+            ):
                 return record.data
         raise HTTPException(409, "Thread changed concurrently; retry with the same Idempotency-Key")
 
-    def create(self, owner: str, scope: AINodeScope, key: str | None) -> AIThread:
+    async def create(self, owner: str, scope: AINodeScope, key: str | None) -> AIThread:
         thread_id = _operation_id("thread:" + owner, key)
-        existing = self.store.get(owner, thread_id)
+        existing = await run_in_threadpool(self.store.get, owner, thread_id)
         if existing:
-            self._access(owner, existing.corpus)
+            await run_in_threadpool(self._access, owner, existing.corpus)
             if existing.data.thread.pinned_scope != scope:
                 raise HTTPException(409, "Idempotency-Key was already used with another scope")
             return existing.data.thread
-        self._validate(owner, scope)
+        await self._validate(owner, scope)
         now = datetime.now(UTC)
         thread = AIThread(
             id=thread_id,
@@ -133,10 +135,10 @@ class ThreadService:
             data=ThreadState(thread=thread),
         )
         self._bounded(record.data)
-        if self.store.create(record):
+        if await run_in_threadpool(self.store.create, record):
             return thread
-        existing = self._record(owner, thread_id)
-        self._access(owner, existing.corpus)
+        existing = await run_in_threadpool(self._record, owner, thread_id)
+        await run_in_threadpool(self._access, owner, existing.corpus)
         if existing.data.thread.pinned_scope != scope:
             raise HTTPException(409, "Idempotency-Key was already used with another scope")
         return existing.data.thread
@@ -168,10 +170,12 @@ class ThreadService:
             ).decode()
         return AIThreadList(threads=[row.data.thread for row in page], next_cursor=next_cursor)
 
-    def fork(self, owner: str, thread_id: str, scope: AINodeScope, key: str | None) -> AIThread:
+    async def fork(
+        self, owner: str, thread_id: str, scope: AINodeScope, key: str | None
+    ) -> AIThread:
         section_id = _operation_id("section:" + _id(thread_id), key)
 
-        def change(state: ThreadState) -> None:
+        async def change(state: ThreadState) -> None:
             if scope.corpus != state.thread.corpus:
                 raise HTTPException(422, "A section must stay in its thread's corpus")
             existing = next((s for s in state.thread.sections if s.id == section_id), None)
@@ -179,14 +183,14 @@ class ThreadService:
                 if existing.scope != scope:
                     raise HTTPException(409, "Idempotency-Key was already used with another scope")
                 return
-            self._validate(owner, scope)
+            await self._validate(owner, scope)
             state.thread.sections.append(
                 AIThreadSection(id=section_id, scope=scope, created_at=datetime.now(UTC))
             )
 
-        return self._update(owner, thread_id, change).thread
+        return (await self._update(owner, thread_id, change)).thread
 
-    def append(
+    async def append(
         self, owner: str, thread_id: str, section_id: str, content: str, key: str | None
     ) -> AIThreadMessage:
         message = AIThreadMessage(
@@ -197,7 +201,7 @@ class ThreadService:
             created_at=datetime.now(UTC),
         )
 
-        def change(state: ThreadState) -> None:
+        async def change(state: ThreadState) -> None:
             section = next((s for s in state.thread.sections if s.id == message.section_id), None)
             if section is None:
                 raise HTTPException(404, "Thread section not found")
@@ -212,10 +216,10 @@ class ThreadService:
                         409, "Idempotency-Key was already used with another message"
                     )
                 return
-            self._validate(owner, section.scope)
+            await self._validate(owner, section.scope)
             state.messages.append(message)
 
-        state = self._update(owner, thread_id, change)
+        state = await self._update(owner, thread_id, change)
         return next(m for m in state.messages if m.id == message.id)
 
     def messages(self, owner: str, thread_id: str, limit: int, offset: int) -> AIMessageList:

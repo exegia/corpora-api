@@ -1335,11 +1335,9 @@ def _thread_service(request: Request) -> ThreadService:
     )
 
 
-async def _thread_call(function: Any, *args: Any) -> Any:
-    try:
-        return await run_in_threadpool(function, *args)
-    except ScopeConflict as error:
-        return error.response
+@app.exception_handler(ScopeConflict)
+async def thread_scope_conflict(request: Request, error: ScopeConflict) -> JSONResponse:
+    return error.response
 
 
 @app.post("/v1/ai/threads", tags=["ai"], response_model=AIThread)
@@ -1349,7 +1347,7 @@ async def create_ai_thread(
     user_id: Annotated[str, Depends(_thread_owner)],
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> Any:
-    return await _thread_call(service.create, user_id, request.scope, idempotency_key)
+    return await service.create(user_id, request.scope, idempotency_key)
 
 
 @app.get("/v1/ai/threads", tags=["ai"], response_model=AIThreadList)
@@ -1360,7 +1358,7 @@ async def list_ai_threads(
     limit: int = Query(default=50, ge=1, le=100),
     cursor: str | None = Query(default=None, max_length=512),
 ) -> Any:
-    return await _thread_call(service.list, user_id, corpus, limit, cursor)
+    return await run_in_threadpool(service.list, user_id, corpus, limit, cursor)
 
 
 @app.get("/v1/ai/threads/{thread_id}", tags=["ai"], response_model=AIThread)
@@ -1369,7 +1367,7 @@ async def get_ai_thread(
     service: Annotated[ThreadService, Depends(_thread_service)],
     user_id: Annotated[str, Depends(_thread_owner)],
 ) -> Any:
-    return await _thread_call(service.get, user_id, thread_id)
+    return await run_in_threadpool(service.get, user_id, thread_id)
 
 
 @app.post("/v1/ai/threads/{thread_id}/sections", tags=["ai"], response_model=AIThread)
@@ -1380,7 +1378,7 @@ async def fork_ai_thread(
     user_id: Annotated[str, Depends(_thread_owner)],
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> Any:
-    return await _thread_call(service.fork, user_id, thread_id, request.scope, idempotency_key)
+    return await service.fork(user_id, thread_id, request.scope, idempotency_key)
 
 
 @app.post("/v1/ai/threads/{thread_id}/messages", tags=["ai"], response_model=AIThreadMessage)
@@ -1391,8 +1389,7 @@ async def create_ai_message(
     user_id: Annotated[str, Depends(_thread_owner)],
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> Any:
-    return await _thread_call(
-        service.append,
+    return await service.append(
         user_id,
         thread_id,
         request.section_id,
@@ -1409,7 +1406,7 @@ async def list_ai_messages(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> Any:
-    return await _thread_call(service.messages, user_id, thread_id, limit, offset)
+    return await run_in_threadpool(service.messages, user_id, thread_id, limit, offset)
 
 
 @app.get("/v1/ai/threads/{thread_id}/suggestions", tags=["ai"], response_model=AISuggestionList)
@@ -1420,7 +1417,7 @@ async def list_ai_suggestions(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> Any:
-    return await _thread_call(service.suggestions, user_id, thread_id, limit, offset)
+    return await run_in_threadpool(service.suggestions, user_id, thread_id, limit, offset)
 
 
 _REFERENCE_RESPONSES = {
