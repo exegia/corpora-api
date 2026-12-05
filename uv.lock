@@ -429,7 +429,7 @@ requires-dist = [
     { name = "beautifulsoup4", specifier = "==4.14.3" },
     { name = "corpora-corpus-validate", git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fcorpus-validate&rev=fbecd324389fbcd36b8434844cea3c5cf2ef8724" },
     { name = "corpora-linking", specifier = "==0.1.0" },
-    { name = "corpora-schema-types", git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=fbecd324389fbcd36b8434844cea3c5cf2ef8724" },
+    { name = "corpora-schema-types", git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=0d9678925fcef76ba8ff18111fcc3d066cb2fa0c" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "fastmcp", specifier = ">=4,<5" },
     { name = "httpx", specifier = ">=0.28,<1" },
@@ -473,7 +473,7 @@ wheels = [
 [[package]]
 name = "corpora-schema-types"
 version = "1.0.0"
-source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=fbecd324389fbcd36b8434844cea3c5cf2ef8724#fbecd324389fbcd36b8434844cea3c5cf2ef8724" }
+source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=0d9678925fcef76ba8ff18111fcc3d066cb2fa0c#0d9678925fcef76ba8ff18111fcc3d066cb2fa0c" }
 dependencies = [
     { name = "jsonschema", extra = ["format-nongpl"] },
     { name = "pydantic" },
