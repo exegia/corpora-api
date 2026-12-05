@@ -80,10 +80,9 @@ def _import_context(data: bytes, target: Path) -> None:
     # Doc4CF validates the three JSON records and their inventory digests before use.
     names = {"dataset_context.json", "feature_families.json", "feature_relationships.json"}
     try:
+        inventory_corpus_archive(data)
         with zipfile.ZipFile(io.BytesIO(data)) as source:
             entries = source.infolist()
-            if len(entries) > MAX_FILES:
-                raise ValueError("too many entries")
             selected = [entry for entry in entries if entry.filename in names]
             if len(selected) != len(names) or {item.filename for item in selected} != names:
                 raise ValueError("missing or duplicate context record")

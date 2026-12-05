@@ -17,12 +17,14 @@ from uuid import uuid4
 import httpx
 import httpx2
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.utilities.asgi_transport import StreamingASGITransport, run_asgi_lifespan
 
 from corpora_api.app import app
+from corpora_api.doc4cf_reports import _import_context
 
 
 def test_unsigned_report_requests_are_denied():
@@ -257,3 +259,37 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
         finally:
             for user_id in ids:
                 db.delete(url + "/auth/v1/admin/users/" + user_id, headers=admin).raise_for_status()
+
+
+@pytest.mark.parametrize(
+    "compression", [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2]
+)
+def test_import_context_uses_bounded_archive_formats(tmp_path, compression):
+    stream = io.BytesIO()
+    records = ("dataset_context.json", "feature_families.json", "feature_relationships.json")
+    with zipfile.ZipFile(stream, "w", compression=compression) as archive:
+        for name in records:
+            archive.writestr(name, b"{}")
+        archive.writestr("notes.txt", b"additional report output")
+
+    if compression == zipfile.ZIP_BZIP2:
+        with pytest.raises(HTTPException) as error:
+            _import_context(stream.getvalue(), tmp_path)
+        assert error.value.status_code == 422
+        assert not list(tmp_path.iterdir())
+    else:
+        _import_context(stream.getvalue(), tmp_path)
+        assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == dict.fromkeys(records, b"{}")
+
+
+def test_damaged_context_record_returns_422_before_import(tmp_path):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("dataset_context.json", b'{"dataset":"Mini"}')
+        archive.writestr("feature_families.json", b"{}")
+        archive.writestr("feature_relationships.json", b"{}")
+    damaged = stream.getvalue().replace(b"Mini", b"Mino", 1)
+    with pytest.raises(HTTPException) as error:
+        _import_context(damaged, tmp_path)
+    assert error.value.status_code == 422
+    assert not list(tmp_path.iterdir())
