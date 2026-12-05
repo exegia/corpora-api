@@ -15,6 +15,7 @@ import sys
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -85,6 +86,7 @@ def _corpus_archive(root: Path, version: str) -> bytes:
             "otype": {1: "word", 2: "word", 3: "book"},
             "book": {3: "Mini"},
             "text": {1: "A", 2: "B"},
+            "lemma": {1: "first", 2: "second"},
         },
         edgeFeatures={"oslots": {3: {1, 2}}},
         metaData={
@@ -92,6 +94,7 @@ def _corpus_archive(root: Path, version: str) -> bytes:
             "oslots": {"valueType": "str"},
             "book": {"valueType": "str"},
             "text": {"valueType": "str"},
+            "lemma": {"valueType": "str"},
             "otext": {
                 "sectionTypes": "book",
                 "sectionFeatures": "book",
@@ -196,9 +199,7 @@ def _verify_threads(api, db, draft, own, other, owner_id):
     return thread["id"]
 
 
-@pytest.mark.parametrize("version", ["1.0", "1.0.0"])
-def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path, version):
-    psycopg = pytest.importorskip("psycopg")
+def _local_registry(monkeypatch):
     workdir = Path(os.environ["CORPORA_TEST_DRAFT_REGISTRY_WORKDIR"]).resolve(strict=True)
     env = json.loads(
         subprocess.check_output(
@@ -223,6 +224,50 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
     monkeypatch.delenv("SUPABASE_STORAGE_BUCKET", raising=False)
     for name, value in settings.items():
         monkeypatch.setenv(name, value)
+    return url, dsn, service, anon, settings
+
+
+def _create_user(client, url, admin, anon, name):
+    email, password = f"{name}-{uuid4().hex}@example.test", uuid4().hex + "aA9!"
+    created = client.post(
+        url + "/auth/v1/admin/users",
+        headers=admin,
+        json={"email": email, "password": password, "email_confirm": True},
+    )
+    assert created.status_code in (200, 201)
+    user_id = created.json()["id"]
+    try:
+        signed_in = client.post(
+            url + "/auth/v1/token?grant_type=password",
+            headers={"apikey": anon},
+            json={"email": email, "password": password},
+        )
+        assert signed_in.status_code == 200
+        return user_id, signed_in.json()["access_token"]
+    except Exception:
+        client.delete(url + "/auth/v1/admin/users/" + user_id, headers=admin).raise_for_status()
+        raise
+
+
+def _seed_conversion(db, client, url, admin, owner_id, job, job_key, archive):
+    db.execute(
+        "INSERT INTO public.conversion_jobs(id,source_format,name,status,created_at,"
+        "result_key,owner,validation,output_format) "
+        "VALUES (%s,'tei','Mini','succeeded',%s,%s,%s,'{\"valid\": true}','corpus')",
+        (job, time.time(), job_key, owner_id),
+    )
+    uploaded = client.post(
+        f"{url}/storage/v1/object/{JOB_BUCKET}/{job_key}",
+        headers={**admin, "Content-Type": "application/zip", "x-upsert": "false"},
+        content=archive,
+    )
+    assert uploaded.status_code in (200, 201)
+
+
+@pytest.mark.parametrize("version", ["1.0", "1.0.0"])
+def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path, version):
+    psycopg = pytest.importorskip("psycopg")
+    url, dsn, service, anon, settings = _local_registry(monkeypatch)
     from corpora_api.app import app
 
     admin = {"apikey": service, "Authorization": "Bearer " + service}
@@ -238,38 +283,13 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
     ):
         try:
             for name in ("owner", "outsider"):
-                email, password = f"{name}-{uuid4().hex}@example.test", uuid4().hex + "aA9!"
-                created = client.post(
-                    url + "/auth/v1/admin/users",
-                    headers=admin,
-                    json={"email": email, "password": password, "email_confirm": True},
-                )
-                assert created.status_code in (200, 201)
-                signed_in = client.post(
-                    url + "/auth/v1/token?grant_type=password",
-                    headers={"apikey": anon},
-                    json={"email": email, "password": password},
-                )
-                assert signed_in.status_code == 200
-                users[name] = (created.json()["id"], signed_in.json()["access_token"])
+                users[name] = _create_user(client, url, admin, anon, name)
             owner_id, owner_token = users["owner"]
             outsider_token = users["outsider"][1]
             own = {"Authorization": "Bearer " + owner_token}
             other = {"Authorization": "Bearer " + outsider_token}
 
-            # A completed, validated conversion owned by the owner is the source.
-            db.execute(
-                "INSERT INTO public.conversion_jobs(id,source_format,name,status,created_at,"
-                "result_key,owner,validation,output_format) "
-                "VALUES (%s,'tei','Mini','succeeded',%s,%s,%s,'{\"valid\": true}','corpus')",
-                (job, time.time(), job_key, owner_id),
-            )
-            uploaded = client.post(
-                f"{url}/storage/v1/object/{JOB_BUCKET}/{job_key}",
-                headers={**admin, "Content-Type": "application/zip", "x-upsert": "false"},
-                content=archive,
-            )
-            assert uploaded.status_code in (200, 201)
+            _seed_conversion(db, client, url, admin, owner_id, job, job_key, archive)
 
             with TestClient(app) as api:
                 with ThreadPoolExecutor(max_workers=2) as workers:
@@ -489,3 +509,168 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
                 ).fetchone()[0]
                 == 0
             )
+
+
+@contextmanager
+def _fail_revision_commit(db, document_id):
+    """Abort this one draft's head update at commit; the sequence witnesses the real attempt."""
+    from psycopg import sql
+
+    name = "apply_test_" + uuid4().hex
+    schema = sql.Identifier(name)
+    sequence = sql.Identifier(name, "attempts")
+    reject = sql.Identifier(name, "reject_commit")
+    db.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
+    try:
+        with db.transaction():
+            db.execute(sql.SQL("CREATE SEQUENCE {}").format(sequence))
+            db.execute(
+                sql.SQL(
+                    "CREATE FUNCTION {}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER "
+                    "SET search_path = pg_catalog AS $$ BEGIN PERFORM nextval({}); "
+                    "RAISE EXCEPTION 'injected draft commit failure'; END $$"
+                ).format(reject, sql.Literal(name + ".attempts"))
+            )
+            db.execute(
+                sql.SQL(
+                    "CREATE CONSTRAINT TRIGGER {} AFTER UPDATE ON public.corpus_ai_drafts "
+                    "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW "
+                    "WHEN (NEW.document_id = {} AND NEW.revision <> OLD.revision) "
+                    "EXECUTE FUNCTION {}()"
+                ).format(sql.Identifier(name), sql.Literal(document_id), reject)
+            )
+        yield sequence
+    finally:
+        # Dropping the private function also removes its dependent trigger.
+        db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
+
+
+def test_apply_suggestion_commits_draft_and_history_together(monkeypatch, tmp_path):
+    from corpus_validate.ai_scope import scope_content_hash
+
+    from corpora_api.app import app
+
+    psycopg = pytest.importorskip("psycopg")
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+
+    url, dsn, service, anon, _ = _local_registry(monkeypatch)
+    admin = {"apikey": service, "Authorization": "Bearer " + service}
+    root = tmp_path / "tf"
+    archive = _corpus_archive(root, "1.0")
+    source = ContextFabric(locations=str(root), silent="deep").loadAll(silent="deep")
+    job = str(uuid4())
+    job_key = f"{JOB_BUCKET}/{job}.corpus"
+    with (
+        psycopg.connect(dsn, autocommit=True) as db,
+        httpx.Client(timeout=30, trust_env=False) as client,
+        TestClient(app, raise_server_exceptions=False) as api,
+    ):
+        owner, token = _create_user(client, url, admin, anon, "editor")
+        auth = {"Authorization": "Bearer " + token}
+        try:
+            _seed_conversion(db, client, url, admin, owner, job, job_key, archive)
+            created = api.post("/v1/ai/drafts", headers=auth, json={"job_id": job})
+            assert created.status_code == 201, created.text
+            draft = created.json()
+            path = "/v1/ai/drafts/" + draft["id"]
+
+            def read(route, **params):
+                response = api.get(route, headers=auth, params=params)
+                assert response.status_code == 200, response.text
+                return response.json()
+
+            scope = dict(
+                corpus=draft["corpus"], level="word", node_id=1, label="word", version="1.0"
+            )
+            digest = scope_content_hash(source, (1,))
+            scope["content_hash"] = digest
+            created_thread = api.post("/v1/ai/threads", headers=auth, json={"scope": scope})
+            assert created_thread.status_code == 200, created_thread.text
+            thread = created_thread.json()
+            suggestion_id = thread["id"] + ":" + str(uuid4())
+            # Chat generation is a separate feature. Seed only its pending proposal.
+            suggestion = dict(
+                id=suggestion_id,
+                scope=scope,
+                status="pending",
+                kind="annotation",
+                target_node=1,
+                diff=[{"field": "lemma", "old": "first", "new": "edited"}],
+                rationale="Correct the fixture lemma",
+                base_version=draft["version"],
+                content_hash=digest,
+            )
+            item = {
+                "section_id": thread["sections"][0]["id"],
+                "created_at": thread["created_at"],
+                "suggestion": suggestion,
+            }
+            db.execute(
+                "UPDATE public.corpus_ai_threads SET data=jsonb_set(data,'{suggestions}',%s), "
+                "revision=revision+1 WHERE owner=%s AND id=%s",
+                (Jsonb([item]), owner, thread["id"]),
+            )
+            suggestions = "/v1/ai/threads/" + thread["id"] + "/suggestions"
+            assert read(suggestions)["suggestions"][0]["suggestion"]["id"] == suggestion_id
+            before_versions = read(path + "/versions")["data"]["versions"]
+            assert read(path + "/nodes/1")["data"]["features"]["lemma"] == "first"
+            apply = f"/v1/ai/suggestions/{suggestion_id}/apply"
+            history = "/v1/ai/changes"
+            with _fail_revision_commit(db, draft["id"]) as sequence:
+                failed = api.post(apply, json={}, headers=auth)
+                assert failed.status_code in (409, 500, 503), (failed.status_code, failed.text)
+                witness = db.execute(
+                    sql.SQL("SELECT is_called FROM {}").format(sequence)
+                ).fetchone()
+                assert witness == (True,), "The failure must come from the draft commit"
+            assert read(path) == draft
+            assert read(path + "/nodes/1")["data"]["features"]["lemma"] == "first"
+            assert read(path + "/versions")["data"]["versions"] == before_versions
+            assert read(history, corpus=draft["corpus"])["entries"] == []
+            assert read(suggestions)["suggestions"][0]["suggestion"]["status"] == "pending"
+
+            applied = api.post(apply, json={}, headers=auth)
+            assert applied.status_code == 200, applied.text
+            assert applied.json()["suggestion_id"] == suggestion_id
+            assert applied.json()["status"] == "applied"
+            retry = api.post(apply, json={}, headers=auth)
+            assert (retry.status_code, retry.json()) == (200, applied.json())
+            after = read(path)
+            assert after["revision"] != draft["revision"] and after["digest"] != draft["digest"]
+            assert read(path + "/nodes/1")["data"]["features"]["lemma"] == "edited"
+            versions = read(path + "/versions")["data"]["versions"]
+            assert len(versions) == len(before_versions) + 1
+            assert [v["id"] for v in versions if v["current"]] == [after["version"]]
+            (change,) = read(history, corpus=draft["corpus"])["entries"]
+            assert change["change_id"] == applied.json()["change"]["change_id"]
+            assert (change["corpus"], change["version"], change["applied_by"]) == (
+                draft["corpus"],
+                after["version"],
+                owner,
+            )
+            assert (
+                change["node_id"],
+                change["field"],
+                change["previous_value"],
+                change["new_value"],
+            ) == (
+                1,
+                "lemma",
+                "first",
+                "edited",
+            )
+            assert read(suggestions)["suggestions"][0]["suggestion"]["status"] == "applied"
+        finally:
+            keys = db.execute(
+                "SELECT name FROM storage.objects WHERE bucket_id=%s AND name LIKE %s",
+                (DRAFT_BUCKET, owner + "/ai/%"),
+            ).fetchall()
+            for (key,) in keys:
+                client.delete(
+                    f"{url}/storage/v1/object/{DRAFT_BUCKET}/{key}", headers=admin
+                ).raise_for_status()
+            client.delete(f"{url}/storage/v1/object/{JOB_BUCKET}/{job_key}", headers=admin)
+            db.execute("DELETE FROM public.corpus_ai_drafts WHERE owner=%s", (owner,))
+            db.execute("DELETE FROM public.conversion_jobs WHERE id=%s", (job,))
+            client.delete(url + "/auth/v1/admin/users/" + owner, headers=admin).raise_for_status()

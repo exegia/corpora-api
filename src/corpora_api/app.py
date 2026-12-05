@@ -93,6 +93,9 @@ from corpora_api.ingest_worker import (
     run_docling_worker,
 )
 from corpora_api.models import (
+    AIApplyRequest,
+    AIApplyResponse,
+    AIChangeLog,
     AIChatErrorInfo,
     AIChatEvent,
     AIChatRequest,
@@ -146,6 +149,7 @@ from corpora_api.storage import (
     StoredCorpusNotFound,
 )
 from corpora_api.storage_detail import read_stored_archive_view
+from corpora_api.suggestion_apply import SuggestionService
 from corpora_api.tf_check import MAX_ARCHIVE_BYTES as MAX_TF_ARCHIVE_BYTES
 from corpora_api.tf_check import TFArchiveRejected, check_tf_archive
 from corpora_api.thread_store import ThreadStore
@@ -177,14 +181,16 @@ mcp_app = mcp.http_app(path="/", stateless_http=True)
 USER_AUTH_PATHS = frozenset({"/v1/auth/me", "/v1/validate", "/v1/storage"})
 
 
-def _thread_path(path: str) -> bool:
-    return path == "/v1/ai/threads" or path.startswith("/v1/ai/threads/")
+def _curation_path(path: str) -> bool:
+    return path in {"/v1/ai/threads", "/v1/ai/changes"} or path.startswith(
+        ("/v1/ai/threads/", "/v1/ai/suggestions/")
+    )
 
 
 def user_auth_path(path: str) -> bool:
     return (
         path in USER_AUTH_PATHS
-        or _thread_path(path)
+        or _curation_path(path)
         or path.startswith("/v1/doc4cf/")
         or path.startswith("/v1/storage/")
         or path == "/v1/ai/drafts"
@@ -287,7 +293,7 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
         return JSONResponse(status_code=401, content={"detail": "Invalid bearer token"})
 
     if (
-        _thread_path(request.url.path)
+        _curation_path(request.url.path)
         or request.url.path == "/v1/ingest"
         or request.url.path.startswith("/v1/doc4cf/")
         or request.url.path.startswith("/v1/ingest/")
@@ -304,7 +310,7 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
     credential_context = current_user_token.set(credential)
     try:
         response = await call_next(request)
-        if _thread_path(request.url.path) or request.url.path.startswith("/v1/doc4cf/"):
+        if _curation_path(request.url.path) or request.url.path.startswith("/v1/doc4cf/"):
             response.headers["Cache-Control"] = "private, no-store"
         return response
     finally:
@@ -1418,6 +1424,28 @@ async def list_ai_suggestions(
     offset: int = Query(default=0, ge=0),
 ) -> Any:
     return await run_in_threadpool(service.suggestions, user_id, thread_id, limit, offset)
+
+
+@app.post("/v1/ai/suggestions/{suggestion_id}/apply", tags=["ai"], response_model=AIApplyResponse)
+def apply_ai_suggestion(
+    suggestion_id: str,
+    body: AIApplyRequest,
+    user_id: Annotated[str, Depends(_thread_owner)],
+) -> Any:
+    return SuggestionService(draft_store, thread_store).apply(user_id, suggestion_id)
+
+
+@app.get("/v1/ai/changes", tags=["ai"], response_model=AIChangeLog)
+def list_ai_changes(
+    corpus: str,
+    user_id: Annotated[str, Depends(_thread_owner)],
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    node_id: int | None = Query(default=None, ge=1),
+) -> Any:
+    return SuggestionService(draft_store, thread_store).changes(
+        user_id, corpus, limit, offset, node_id
+    )
 
 
 _REFERENCE_RESPONSES = {
