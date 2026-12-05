@@ -151,14 +151,21 @@ class ThreadService:
     def list(self, owner: str, corpus: str, limit: int, cursor: str | None) -> AIThreadList:
         self._access(owner, corpus)
         before = None
-        if cursor:
+        if cursor is not None:
             try:
-                timestamp, thread_id = json.loads(base64.urlsafe_b64decode(cursor.encode("ascii")))
+                fields = json.loads(base64.b64decode(cursor, altchars=b"-_", validate=True))
+                if (
+                    not isinstance(fields, list)
+                    or len(fields) != 2
+                    or not all(isinstance(value, str) for value in fields)
+                ):
+                    raise ValueError("Expected a timestamp and thread ID")
+                timestamp, thread_id = fields
                 parsed = datetime.fromisoformat(timestamp)
                 if parsed.tzinfo is None:
                     raise ValueError("Timezone required")
                 before = (parsed.astimezone(UTC).isoformat(), str(UUID(thread_id)))
-            except (ValueError, TypeError, UnicodeError) as error:
+            except (ValueError, OverflowError) as error:
                 raise HTTPException(422, "Invalid thread cursor") from error
         rows = self.store.list(owner, corpus, limit + 1, before)
         page = rows[:limit]
@@ -168,7 +175,7 @@ class ThreadService:
             next_cursor = base64.urlsafe_b64encode(
                 json.dumps([last.created_at, last.id]).encode()
             ).decode()
-        return AIThreadList(threads=[row.data.thread for row in page], next_cursor=next_cursor)
+        return AIThreadList(threads=[row.thread for row in page], next_cursor=next_cursor)
 
     async def fork(
         self, owner: str, thread_id: str, scope: AINodeScope, key: str | None
