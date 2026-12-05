@@ -137,3 +137,8 @@ The forward migration `20261205010000_owned_ai_threads.sql` creates the private
 thread registry and its owner/corpus pagination index. The API filters each query
 by the verified owner and compares the stored revision before updating. Existing
 working drafts can be used as thread scopes after applying this migration.
+
+The follow-up migration `20261205020000_apply_draft_suggestion.sql` adds the
+owner-filtered change journal and service RPCs for applying stored suggestions.
+The transaction publishes the staged revision, its change receipt, and the
+suggestion status together. Apply this migration before deploying those routes.
