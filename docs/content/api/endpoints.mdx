@@ -76,6 +76,23 @@ The capability flags are limited: `hub_writable` refers to legacy storage, not t
 
 ### Checks and conversion
 
+Authenticated Doc4CF reports accept a base64 ZIP containing a single TF corpus.
+The report includes a base64 ZIP of the output files, the input digest, and
+an owner-scoped cache key. Use `inventory`, `validate-tei`, `site`, or
+`markdown` for offline exports. For model-assisted operations, including
+`analyze`, supply a provider and model in the request and the provider key in
+the `X-AI-Api-Key` header. The selected provider receives corpus evidence.
+
+For a site or Markdown export, pass `context_key` to reuse your stored analysis, or
+`context_archive_base64` to import a ZIP containing `dataset_context.json`,
+`feature_families.json` and `feature_relationships.json` at its root.
+Doc4CF checks the imported context against the corpus inventory before rendering.
+
+| Operation | Endpoint | Access |
+| --- | --- | --- |
+| [Generate a report](/api/create_doc4cf_report_v1_doc4cf_reports_post) | `POST /v1/doc4cf/reports` | User |
+| [Retrieve a report](/api/read_doc4cf_report_v1_doc4cf_reports__cache_key__get) | `GET /v1/doc4cf/reports/{cache_key}` | User |
+
 | Operation | Path | Access |
 | --- | --- | --- |
 | [POST Check spelling](/api/check_spelling_v1_checks_spelling_post) | `/v1/checks/spelling` | Service |
@@ -122,6 +139,13 @@ The capability flags are limited: `hub_writable` refers to legacy storage, not t
 
 | Operation | Path | Access |
 | --- | --- | --- |
+| [List Ai Threads](/api/list_ai_threads_v1_ai_threads_get) | `GET /v1/ai/threads` | User |
+| [Create Ai Thread](/api/create_ai_thread_v1_ai_threads_post) | `POST /v1/ai/threads` | User |
+| [Get Ai Thread](/api/get_ai_thread_v1_ai_threads__thread_id__get) | `GET /v1/ai/threads/{thread_id}` | User |
+| [List Ai Messages](/api/list_ai_messages_v1_ai_threads__thread_id__messages_get) | `GET /v1/ai/threads/{thread_id}/messages` | User |
+| [Create Ai Message](/api/create_ai_message_v1_ai_threads__thread_id__messages_post) | `POST /v1/ai/threads/{thread_id}/messages` | User |
+| [Fork Ai Thread](/api/fork_ai_thread_v1_ai_threads__thread_id__sections_post) | `POST /v1/ai/threads/{thread_id}/sections` | User |
+| [List Ai Suggestions](/api/list_ai_suggestions_v1_ai_threads__thread_id__suggestions_get) | `GET /v1/ai/threads/{thread_id}/suggestions` | User |
 | [POST Ai Chat](/api/ai_chat_v1_ai_chat_post) | `/v1/ai/chat` | User |
 | [GET List Working Drafts](/api/list_working_drafts_v1_ai_drafts_get) | `/v1/ai/drafts` | User |
 | [POST Create Working Draft](/api/create_working_draft_v1_ai_drafts_post) | `/v1/ai/drafts` | User |
