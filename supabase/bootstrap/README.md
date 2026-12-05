@@ -130,3 +130,10 @@ To verify the draft lifecycle on a fresh stack, after initialization:
 ```sh
 CORPORA_TEST_DRAFT_REGISTRY=1 CORPORA_TEST_DRAFT_REGISTRY_WORKDIR=/tmp/corpora-fresh uv run --with 'psycopg[binary]' python -m pytest tests/api/test_draft_registry_supabase.py -q
 ```
+
+## Curation threads
+
+The forward migration `20261205010000_owned_ai_threads.sql` creates the private
+thread registry and its owner/corpus pagination index. The API filters each query
+by the verified owner and compares the stored revision before updating. Existing
+working drafts can be used as thread scopes after applying this migration.

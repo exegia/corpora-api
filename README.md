@@ -503,3 +503,13 @@ For a new disposable Supabase development database, see the [fresh bootstrap gui
 Connect an MCP client to `/v1/doc4cf/mcp/` with an active Supabase user bearer token. Use `create_corpus_report` to import a TF ZIP and `read_corpus_report` to retrieve the saved export. HTTP clients can use `POST /v1/doc4cf/reports` and `GET /v1/doc4cf/reports/{cache_key}`. Reports are stored per owner after applying the Doc4CF reports migration.
 
 The Doc4CF worker and generated report types share a separate core revision. The existing converter tools retain their established pin. The Docker build installs Doc4CF in a separate Python 3.13 environment because its Context-Fabric dependency differs from the API validator.
+
+## Curation threads
+
+Use `/v1/ai/threads` with an active user's bearer token. Create a thread with a pinned
+scope, add sections, append user messages, and retrieve its messages and suggestions.
+Pass a UUID in `Idempotency-Key` when creating a thread, section, or message to retry
+safely. Reusing a key with different input returns 409. New messages require a current
+section scope. Chat continues to return 501. Apply the owned-thread migration before
+deploying these routes. The thread lifecycle CI job exercises all seven operations on
+a disposable Supabase instance.

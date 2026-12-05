@@ -139,6 +139,13 @@ Doc4CF checks the imported context against the corpus inventory before rendering
 
 | Operation | Path | Access |
 | --- | --- | --- |
+| [List Ai Threads](/api/list_ai_threads_v1_ai_threads_get) | `GET /v1/ai/threads` | User |
+| [Create Ai Thread](/api/create_ai_thread_v1_ai_threads_post) | `POST /v1/ai/threads` | User |
+| [Get Ai Thread](/api/get_ai_thread_v1_ai_threads__thread_id__get) | `GET /v1/ai/threads/{thread_id}` | User |
+| [List Ai Messages](/api/list_ai_messages_v1_ai_threads__thread_id__messages_get) | `GET /v1/ai/threads/{thread_id}/messages` | User |
+| [Create Ai Message](/api/create_ai_message_v1_ai_threads__thread_id__messages_post) | `POST /v1/ai/threads/{thread_id}/messages` | User |
+| [Fork Ai Thread](/api/fork_ai_thread_v1_ai_threads__thread_id__sections_post) | `POST /v1/ai/threads/{thread_id}/sections` | User |
+| [List Ai Suggestions](/api/list_ai_suggestions_v1_ai_threads__thread_id__suggestions_get) | `GET /v1/ai/threads/{thread_id}/suggestions` | User |
 | [POST Ai Chat](/api/ai_chat_v1_ai_chat_post) | `/v1/ai/chat` | User |
 | [GET List Working Drafts](/api/list_working_drafts_v1_ai_drafts_get) | `/v1/ai/drafts` | User |
 | [POST Create Working Draft](/api/create_working_draft_v1_ai_drafts_post) | `/v1/ai/drafts` | User |

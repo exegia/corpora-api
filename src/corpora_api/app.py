@@ -96,9 +96,16 @@ from corpora_api.models import (
     AIChatErrorInfo,
     AIChatEvent,
     AIChatRequest,
+    AIMessageCreate,
+    AIMessageList,
     AIProvider,
     AIProvidersResponse,
     AIScopeRequest,
+    AISuggestionList,
+    AIThread,
+    AIThreadCreate,
+    AIThreadList,
+    AIThreadMessage,
     AIValidationResponse,
     CorpusContentResponse,
     CorpusIndexResponse,
@@ -141,6 +148,8 @@ from corpora_api.storage import (
 from corpora_api.storage_detail import read_stored_archive_view
 from corpora_api.tf_check import MAX_ARCHIVE_BYTES as MAX_TF_ARCHIVE_BYTES
 from corpora_api.tf_check import TFArchiveRejected, check_tf_archive
+from corpora_api.thread_store import ThreadStore
+from corpora_api.threads import ScopeConflict, ThreadService
 from corpora_api.validation import (
     MAX_VALIDATION_ARCHIVE_BYTES,
     ValidationBridge,
@@ -158,6 +167,7 @@ ingest_store = IngestStore()
 conversion_artifact_store = ConversionArtifactStore()
 corpus_storage = CorpusStorage()
 draft_store = DraftStore()
+thread_store = ThreadStore()
 logger = logging.getLogger(__name__)
 mcp = FastMCP("Corpora checks and Text-Fabric validator")
 report_mcp = FastMCP("Private Doc4CF reports")
@@ -167,9 +177,14 @@ mcp_app = mcp.http_app(path="/", stateless_http=True)
 USER_AUTH_PATHS = frozenset({"/v1/auth/me", "/v1/validate", "/v1/storage"})
 
 
+def _thread_path(path: str) -> bool:
+    return path == "/v1/ai/threads" or path.startswith("/v1/ai/threads/")
+
+
 def user_auth_path(path: str) -> bool:
     return (
         path in USER_AUTH_PATHS
+        or _thread_path(path)
         or path.startswith("/v1/doc4cf/")
         or path.startswith("/v1/storage/")
         or path == "/v1/ai/drafts"
@@ -226,6 +241,16 @@ app.include_router(corpus_detail_router)
 app.include_router(corpus_version_history_router)
 
 
+async def _inactive_session(credential: str) -> JSONResponse | None:
+    try:
+        active = await run_in_threadpool(ingest_session_active, credential)
+    except SessionCheckUnavailable:
+        return JSONResponse(status_code=503, content={"detail": "Session check unavailable"})
+    if not active:
+        return JSONResponse(status_code=401, content={"detail": "Session is no longer active"})
+    return None
+
+
 @app.middleware("http")
 async def bearer_auth(request: Request, call_next: Any) -> Any:
     """Keep service routes service-only; verify user identity on explicit user routes."""
@@ -262,18 +287,16 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
         return JSONResponse(status_code=401, content={"detail": "Invalid bearer token"})
 
     if (
-        request.url.path == "/v1/ingest"
+        _thread_path(request.url.path)
+        or request.url.path == "/v1/ingest"
         or request.url.path.startswith("/v1/doc4cf/")
         or request.url.path.startswith("/v1/ingest/")
         or request.url.path == "/v1/ai/drafts"
         or request.url.path.startswith("/v1/ai/drafts/")
     ):
-        try:
-            active = await run_in_threadpool(ingest_session_active, credential)
-        except SessionCheckUnavailable:
-            return JSONResponse(status_code=503, content={"detail": "Session check unavailable"})
-        if not active:
-            return JSONResponse(status_code=401, content={"detail": "Session is no longer active"})
+        denial = await _inactive_session(credential)
+        if denial is not None:
+            return denial
 
     request.state.user_id = claims["sub"]
     request.state.user_claims = claims
@@ -281,7 +304,7 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
     credential_context = current_user_token.set(credential)
     try:
         response = await call_next(request)
-        if request.url.path.startswith("/v1/doc4cf/"):
+        if _thread_path(request.url.path) or request.url.path.startswith("/v1/doc4cf/"):
             response.headers["Cache-Control"] = "private, no-store"
         return response
     finally:
@@ -311,6 +334,7 @@ app.add_middleware(
         "X-AI-Provider",
         "X-AI-Api-Key",
         "X-AI-Model",
+        "Idempotency-Key",
     ],
 )
 
@@ -1272,6 +1296,10 @@ async def ai_validate(
     from corpora_api.ai_validation import validate_hub_scope, validate_scope
 
     response.headers["Cache-Control"] = "no-store"
+    if request.scope.corpus.startswith("draft:"):
+        denial = await _inactive_session(current_user_token.get())
+        if denial is not None:
+            return denial
     if request.scope.corpus.startswith("corpus:"):
         result = await validate_hub_scope(http_request.state.user_claims, request.scope)
     else:
@@ -1282,10 +1310,117 @@ async def ai_validate(
             user_id,
             request.scope,
             validator,
+            draft_store,
         )
     if isinstance(result, JSONResponse):
         result.headers["Cache-Control"] = "no-store"
     return result
+
+
+def _thread_owner(user_id: Annotated[str, Depends(require_user)]) -> str:
+    try:
+        return str(uuid.UUID(user_id))
+    except (ValueError, TypeError, AttributeError) as error:
+        raise HTTPException(401, "Verified user token required") from error
+
+
+def _thread_service(request: Request) -> ThreadService:
+    return ThreadService(
+        thread_store,
+        corpus_storage,
+        conversion_artifact_store,
+        draft_store,
+        validator,
+        request.state.user_claims,
+    )
+
+
+async def _thread_call(function: Any, *args: Any) -> Any:
+    try:
+        return await run_in_threadpool(function, *args)
+    except ScopeConflict as error:
+        return error.response
+
+
+@app.post("/v1/ai/threads", tags=["ai"], response_model=AIThread)
+async def create_ai_thread(
+    request: AIThreadCreate,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> Any:
+    return await _thread_call(service.create, user_id, request.scope, idempotency_key)
+
+
+@app.get("/v1/ai/threads", tags=["ai"], response_model=AIThreadList)
+async def list_ai_threads(
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    corpus: str,
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=512),
+) -> Any:
+    return await _thread_call(service.list, user_id, corpus, limit, cursor)
+
+
+@app.get("/v1/ai/threads/{thread_id}", tags=["ai"], response_model=AIThread)
+async def get_ai_thread(
+    thread_id: str,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+) -> Any:
+    return await _thread_call(service.get, user_id, thread_id)
+
+
+@app.post("/v1/ai/threads/{thread_id}/sections", tags=["ai"], response_model=AIThread)
+async def fork_ai_thread(
+    thread_id: str,
+    request: AIThreadCreate,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> Any:
+    return await _thread_call(service.fork, user_id, thread_id, request.scope, idempotency_key)
+
+
+@app.post("/v1/ai/threads/{thread_id}/messages", tags=["ai"], response_model=AIThreadMessage)
+async def create_ai_message(
+    thread_id: str,
+    request: AIMessageCreate,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> Any:
+    return await _thread_call(
+        service.append,
+        user_id,
+        thread_id,
+        request.section_id,
+        request.content,
+        idempotency_key,
+    )
+
+
+@app.get("/v1/ai/threads/{thread_id}/messages", tags=["ai"], response_model=AIMessageList)
+async def list_ai_messages(
+    thread_id: str,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> Any:
+    return await _thread_call(service.messages, user_id, thread_id, limit, offset)
+
+
+@app.get("/v1/ai/threads/{thread_id}/suggestions", tags=["ai"], response_model=AISuggestionList)
+async def list_ai_suggestions(
+    thread_id: str,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> Any:
+    return await _thread_call(service.suggestions, user_id, thread_id, limit, offset)
 
 
 _REFERENCE_RESPONSES = {
