@@ -15,3 +15,7 @@ The FastMCP server exposes four core-backed tools at `https://api.exegia.co/v1/m
 Clients must send `Authorization: Bearer <token>` when `CORPORA_API_TOKEN` is configured on the hosted service. Conversion uploads use the REST endpoints because they return binary ZIP bundles.
 
 The separate documentation MCP endpoint at `https://docs.exegia.co/mcp` exposes `search`, `get_page`, and `list_pages`. It reads these docs and does not run core checks.
+
+## Private Doc4CF reports
+
+Connect an MCP client to `/v1/doc4cf/mcp/` with an active Supabase user bearer token. Use `create_corpus_report` to import a TF ZIP and `read_corpus_report` to retrieve the saved export. HTTP clients can use `POST /v1/doc4cf/reports` and `GET /v1/doc4cf/reports/{cache_key}`. Reports are stored per owner after applying the Doc4CF reports migration.

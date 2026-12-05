@@ -76,3 +76,7 @@ database one reviewed migration at a time as the guide describes, never with
 AI working drafts need `20261120090000_working_draft_registry.sql` and a private
 `corpus-ai-drafts` bucket (the local initializer creates it); never replay the
 legacy `20261115042900` draft registry.
+
+The Thread persistence workflow runs the draft and thread lifecycle tests with a
+fresh local Supabase stack, including owner isolation, message retries, restart
+and session revocation. Its setup uses the reviewed baseline and forward migrations.
