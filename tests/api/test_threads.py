@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -116,6 +117,15 @@ def setup_threads(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
             found = [row for row in found if row["id"] == params["id"].removeprefix("eq.")]
         if params.get("corpus"):
             found = [row for row in found if row["corpus"] == params["corpus"].removeprefix("eq.")]
+        if request.method == "GET" and params.get("corpus"):
+            assert params["select"] == "id,owner,corpus,created_at,thread:data->thread"
+            found = [
+                {
+                    **{key: row[key] for key in ("id", "owner", "corpus", "created_at")},
+                    "thread": row["data"]["thread"],
+                }
+                for row in found
+            ]
         if request.method == "PATCH":
             assert len(found) <= 1
             if retries[0] == 0:
@@ -371,3 +381,28 @@ def test_managed_thread_writes_with_one_worker(setup_threads, monkeypatch):
         message = {"section_id": fork.json()["sections"][-1]["id"], "content": "hello"}
         appended = api.post(path + "/messages", json=message, headers=headers)
         assert appended.status_code == 200, appended.text
+
+
+def test_invalid_thread_cursors_return_422(setup_threads):
+    timestamp = "2026-12-01T00:00:00+00:00"
+    bad_fields = (
+        [timestamp, 123],
+        [timestamp, None],
+        [timestamp, {}],
+        {timestamp: None, CREATE_KEY: None},
+        ["0001-01-01T00:00:00+01:00", CREATE_KEY],
+        ["2026-12-01T00:00:00", CREATE_KEY],
+    )
+    cursors = [
+        base64.urlsafe_b64encode(json.dumps(value).encode()).decode() for value in bad_fields
+    ]
+    cursors.extend(["", "!"])
+    with TestClient(app) as api:
+        for cursor in cursors:
+            response = api.get(
+                "/v1/ai/threads",
+                params={"corpus": "first", "cursor": cursor},
+                headers={"Authorization": "Bearer alice-token"},
+            )
+            assert response.status_code == 422, response.text
+            assert response.json()["detail"] == "Invalid thread cursor"

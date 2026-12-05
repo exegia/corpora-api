@@ -177,6 +177,22 @@ def _verify_threads(api, db, draft, own, other, owner_id):
     assert found.status_code == 200
     assert found.json()["suggestions"][0]["suggestion"]["id"] == "suggestion-1"
     assert hidden.status_code == 404
+    # Equal timestamps exercise the ID tie-breaker across two actual PostgREST pages.
+    second = api.post("/v1/ai/threads", json={"scope": scope}, headers=own)
+    assert second.status_code == 200, second.text
+    db.execute(
+        "UPDATE public.corpus_ai_threads SET created_at=%s WHERE owner=%s AND corpus=%s",
+        (thread["created_at"], owner_id, scope["corpus"]),
+    )
+    params = {"corpus": scope["corpus"], "limit": 1}
+    first_page = api.get("/v1/ai/threads", params=params, headers=own).json()
+    assert first_page["next_cursor"]
+    last_page = api.get(
+        "/v1/ai/threads", params={**params, "cursor": first_page["next_cursor"]}, headers=own
+    ).json()
+    expected = sorted([forked.json(), second.json()], key=lambda item: item["id"], reverse=True)
+    assert first_page["threads"] + last_page["threads"] == expected
+    assert last_page["next_cursor"] is None
     return thread["id"]
 
 

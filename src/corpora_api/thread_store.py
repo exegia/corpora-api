@@ -19,11 +19,18 @@ class ThreadState(BaseModel):
     suggestions: list[AIThreadSuggestion] = Field(default_factory=list)
 
 
-class ThreadRecord(BaseModel):
+class ThreadRow(BaseModel):
     id: str
     owner: str
     corpus: str
     created_at: str
+
+
+class ThreadListRow(ThreadRow):
+    thread: AIThread
+
+
+class ThreadRecord(ThreadRow):
     revision: int = 0
     data: ThreadState
 
@@ -32,14 +39,15 @@ class ThreadStore:
     def __init__(self, client: httpx.Client | None = None) -> None:
         self.client = client or httpx.Client(timeout=30)
 
-    def _request(
+    def _request[T: ThreadRow](
         self,
         method: str,
+        row_type: type[T],
         *,
         params: dict[str, str],
         body: dict[str, Any] | None = None,
         create: bool = False,
-    ) -> list[ThreadRecord]:
+    ) -> list[T]:
         project = os.getenv("PROJECT_REF")
         url = os.getenv("SUPABASE_URL") or (f"https://{project}.supabase.co" if project else "")
         key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
@@ -62,13 +70,15 @@ class ThreadStore:
             rows = response.json()
             if not isinstance(rows, list):
                 raise ValueError("invalid rows")
-            return [ThreadRecord.model_validate(row) for row in rows]
+            return [row_type.model_validate(row) for row in rows]
         except (httpx.HTTPError, ValueError, TypeError, ValidationError) as error:
             raise HTTPException(503, "Conversation storage is unavailable") from error
 
     def get(self, owner: str, thread_id: str) -> ThreadRecord | None:
         rows = self._request(
-            "GET", params={"owner": f"eq.{owner}", "id": f"eq.{thread_id}", "limit": "1"}
+            "GET",
+            ThreadRecord,
+            params={"owner": f"eq.{owner}", "id": f"eq.{thread_id}", "limit": "1"},
         )
         if len(rows) > 1:
             raise HTTPException(503, "Conversation storage is unavailable")
@@ -78,28 +88,38 @@ class ThreadStore:
 
     @staticmethod
     def _check(
-        record: ThreadRecord, owner: str, *, thread_id: str | None = None, corpus: str | None = None
+        record: ThreadRecord | ThreadListRow,
+        owner: str,
+        *,
+        thread_id: str | None = None,
+        corpus: str | None = None,
     ) -> None:
-        section_ids = {section.id for section in record.data.thread.sections}
+        thread = record.data.thread if isinstance(record, ThreadRecord) else record.thread
         if (
             record.owner != owner
             or (thread_id is not None and record.id != thread_id)
             or (corpus is not None and record.corpus != corpus)
-            or record.data.thread.id != record.id
-            or record.data.thread.corpus != record.corpus
-            or record.data.thread.pinned_scope.corpus != record.corpus
-            or any(section.scope.corpus != record.corpus for section in record.data.thread.sections)
-            or any(message.section_id not in section_ids for message in record.data.messages)
-            or any(
-                item.section_id not in section_ids or item.suggestion.scope.corpus != record.corpus
-                for item in record.data.suggestions
-            )
+            or thread.id != record.id
+            or thread.corpus != record.corpus
+            or thread.pinned_scope.corpus != record.corpus
+            or any(section.scope.corpus != record.corpus for section in thread.sections)
         ):
             raise HTTPException(503, "Conversation storage is unavailable")
+        if isinstance(record, ThreadRecord):
+            section_ids = {section.id for section in thread.sections}
+            if any(m.section_id not in section_ids for m in record.data.messages) or any(
+                item.section_id not in section_ids or item.suggestion.scope.corpus != record.corpus
+                for item in record.data.suggestions
+            ):
+                raise HTTPException(503, "Conversation storage is unavailable")
 
     def create(self, record: ThreadRecord) -> bool:
         rows = self._request(
-            "POST", params={"on_conflict": "id"}, body=record.model_dump(mode="json"), create=True
+            "POST",
+            ThreadRecord,
+            params={"on_conflict": "id"},
+            body=record.model_dump(mode="json"),
+            create=True,
         )
         if len(rows) > 1:
             raise HTTPException(503, "Conversation storage is unavailable")
@@ -110,6 +130,7 @@ class ThreadStore:
     def replace(self, record: ThreadRecord) -> bool:
         rows = self._request(
             "PATCH",
+            ThreadRecord,
             params={
                 "owner": f"eq.{record.owner}",
                 "id": f"eq.{record.id}",
@@ -127,8 +148,9 @@ class ThreadStore:
 
     def list(
         self, owner: str, corpus: str, limit: int, before: tuple[str, str] | None = None
-    ) -> list[ThreadRecord]:
+    ) -> list[ThreadListRow]:
         params = {
+            "select": "id,owner,corpus,created_at,thread:data->thread",
             "owner": f"eq.{owner}",
             "corpus": f"eq.{corpus}",
             "order": "created_at.desc,id.desc",
@@ -139,7 +161,7 @@ class ThreadStore:
             params["or"] = (
                 f"(created_at.lt.{timestamp},and(created_at.eq.{timestamp},id.lt.{thread_id}))"
             )
-        rows = self._request("GET", params=params)
+        rows = self._request("GET", ThreadListRow, params=params)
         for row in rows:
             self._check(row, owner, corpus=corpus)
         return rows
