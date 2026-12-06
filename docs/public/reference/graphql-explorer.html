@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corpora · GraphQL explorer</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.6 system-ui}body{max-width:55rem;margin:2rem auto;padding:0 1rem}label,textarea,input{display:block}label{font-weight:600;margin-top:1rem}textarea,input,button,select{font:inherit;padding:.5rem;border-radius:.4rem;border:1px solid GrayText}textarea,input{box-sizing:border-box;width:100%}textarea,pre{font: .95rem/1.8 ui-monospace, monospace}pre{white-space:pre-wrap;overflow-wrap:anywhere}button{cursor:pointer;margin-top:1rem}
+</style>
+<h1>GraphQL explorer</h1>
+<form id="editor">
+<label for="sample">Operation</label>
+<select id="sample"><option>Gateway health</option><option>Schema fields</option><option>Read passages</option></select>
+<label for="query">Query</label><textarea id="query" rows="7">{ __typename }</textarea>
+<label for="variables">Variables</label><textarea id="variables" rows="2">{}</textarea>
+<label for="token">Bearer token (optional)</label><input id="token" type="password" autocomplete="off">
+<button>Run query</button>
+</form>
+<h2>Response</h2><pre id="response" aria-live="polite">Ready</pre>
+<script>
+const get = id => document.getElementById(id);
+get('sample').onchange = event => {
+  const queries = ['{ __typename }', '{ __schema { queryType { fields { name } } } }', 'query Read($id: ID!) {\n  passages(corpusId: $id, limit: 1) {\n    passages { ref text }\n    next_offset\n  }\n}'];
+  get('query').value = queries[event.target.selectedIndex];
+  get('variables').value = event.target.selectedIndex === 2 ? '{"id":"YOUR_CORPUS_ID"}' : '{}';
+};
+get('editor').onsubmit = async event => {
+  event.preventDefault();
+  if (!['127.0.0.1','localhost'].includes(location.hostname)) {
+    get('response').textContent = 'Start the local explorer using the GraphQL testing guide.'; return;
+  }
+  const button = event.target.querySelector('button'); button.disabled = true;
+  get('response').textContent = 'Running…';
+  try {
+    const headers = {'Content-Type':'application/json'};
+    if (get('token').value) headers.Authorization = 'Bearer ' + get('token').value;
+    const reply = await fetch('/v1/graphql', {method:'POST', headers, redirect:'error', cache:'no-store',
+      body:JSON.stringify({query:get('query').value,variables:JSON.parse(get('variables').value)})});
+    get('response').textContent = 'HTTP ' + reply.status + '\n' + JSON.stringify(await reply.json(),null,2);
+  } catch (error) { get('response').textContent = error.message; }
+  finally { button.disabled = false; }
+};
+</script></html>

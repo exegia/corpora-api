@@ -1,0 +1,148 @@
+---
+title: Commands and arguments
+---
+
+## convert
+
+```console
+$ corpora convert field-guide.epub -o field-guide-tf
+validating: Checking the EPUB
+converting: Writing Text-Fabric
+finalizing: Publishing the bundle
+/Users/you/field-guide-tf
+```
+
+```bash
+corpora convert edition.xml -o edition-tf -- --choice edited
+corpora convert scan.pdf -o scan-tf -- --languages eng+heb
+```
+
+<Accordions>
+<Accordion title="Options and arguments">
+
+| Option | What it does |
+| --- | --- |
+| `SOURCE` | An EPUB, a TEI file or folder, or a PDF |
+| `-f`, `--format` | `epub`, `tei` or `pdf`. Guessed from the extension |
+| `-o`, `--output` | A new folder for the bundle. Default `./<source-name>-tf`; an existing one is never overwritten |
+| `--repair` | EPUB only: apply the core's audited fixes, such as HTML entities like `&nbsp;`. Every fix is logged in the bundle |
+| `--max-slots` | EPUB and TEI: character limit. EPUB defaults to `8000000`; there is no upper ceiling |
+| `-- OPTIONS` | TEI and PDF only: passed to `tei-to-tf` or `pdf-to-tf` unchanged |
+
+</Accordion>
+</Accordions>
+
+The bundle path is the only line on standard output. `corpora convert-epub SOURCE --output DIR` is the EPUB-only form of the same command.
+
+**Limits.** An EPUB can be up to 500 MiB (500 MiB unpacked, 128 MiB per file, 1,024 files). A book longer than `--max-slots` characters stops early:
+
+```console
+$ corpora convert field-guide.epub -o tiny-tf --max-slots 100
+validating: Checking the EPUB
+❌ error: EPUB_LIMIT: Reading and note projection exceeds 100 character slots (<archive>)
+❌ error: EPUB validation found blocking issues.
+```
+
+Raise the limit and run it again, for example `--max-slots 20000000`. Covers and other pages marked outside the reading order are kept, but separately from the main text.
+
+## validate
+
+![Recorded terminal output for a valid corpus, with passing Text-Fabric and Context-Fabric loader checks.](/images/cli/corpora-validate.svg)
+
+`CORPUS` is a bundle folder from `convert`, or a `.zip`, `.corpus`, `.cusx` or `.ctei` archive. `--json` prints the verdict as one JSON object, errors included.
+
+## show
+
+```console
+$ corpora show edition-tf --ref "6a340ca4cc9f344c3a03 2:body"
+
+📄 6a340ca4cc9f344c3a03 2:body
+ref                               passage
+──────────────────────────────────────────────────────────────
+6a340ca4cc9f344c3a03 2:body 1     First letterDear Ada, é😀. Asmall note
+                                  remains.See above.
+```
+
+<Accordions>
+<Accordion title="Options and arguments">
+
+| Option | What it does |
+| --- | --- |
+| `CORPUS` | A bundle folder or an archive, as for `validate` |
+| *(none)* | Print the section tree and node types |
+| `--ref` | Print the passages under a section. `--text-format` picks a Text-Fabric format |
+| `--node` | Print one node: type, slots, features and context |
+| `--sections` | List one level of sections; `--parent REF` lists the ones under a section |
+| `--versions` | Print the version history |
+| `--offset`, `--limit` | Page through passages or sections. Default limit `50` |
+| `--json` | Print core's result as one JSON object |
+
+</Accordion>
+</Accordions>
+
+## schema and reconcile
+
+`validate` asks whether a corpus is sound. These two ask whether it still matches its source.
+
+```bash
+corpora schema book.epub -o book.schema.json
+corpora reconcile book-tf --schema book.schema.json --yes --report report.md
+```
+
+<Accordions>
+<Accordion title="Options and arguments">
+
+| `schema` option | What it does |
+| --- | --- |
+| `DOCUMENT` | Source: EPUB, TEI/XML, Markdown or text |
+| `-f`, `--format` | `auto` `epub` `xml` `markdown`. Default `auto` |
+| `--levels` | Level names, outermost first, such as `book,chapter` |
+| `-o`, `--output` | Default `./<stem>.schema.json` |
+| `--force` | Overwrite an existing file |
+
+| `reconcile` option | What it does |
+| --- | --- |
+| `CORPUS` | A bundle folder, a folder of `.tf` files, or an archive |
+| `--schema` | **Required.** The JSON from `corpora schema` |
+| `--map REF=CORPUS` | Pair a schema level with a corpus section type. Repeatable |
+| `--map-file` | Read and save the confirmed mapping as JSON |
+| `-y`, `--yes` | Accept the guessed mapping without asking (for CI) |
+| `--level` / `--ref-level` | Compare a single level pair |
+| `--label-feature` | Feature holding section labels |
+| `--tolerance` | Slots a boundary may drift. Default `3` |
+| `--report` / `--json` | Write a Markdown or JSON report |
+| `--patch-dir` | Write append-only `.tf` patches for missing units |
+| `-q`, `--quiet` | No report on screen |
+
+</Accordion>
+</Accordions>
+
+## references
+
+Works offline from text snapshots. A stale or ambiguous anchor fails instead of guessing.
+
+```bash
+corpora references check reference.json
+corpora references retrieve target.json --snapshot target-snapshot.json
+```
+
+<Accordions>
+<Accordion title="Subcommands and options">
+
+| Subcommand | Options |
+| --- | --- |
+| `check REFERENCE` | Validate a reference JSON file and print it unchanged |
+| `retrieve ENDPOINT` | `--snapshot` (required). Print the exact selected text |
+| `select` | `--snapshot` (required), then `--quote` **or** `--start`/`--end`, and `-o` |
+| `create` | `--source`, `--target`, `--source-snapshot`, `--creator` (required); `--target-snapshot`, `--relationship` (default `core:related`), `-o` |
+
+</Accordion>
+</Accordions>
+
+## doc4cf
+
+```bash
+corpora doc4cf inventory book-tf -o inventory
+```
+
+Install `corpora-doc4cf` on your path or set `CORPORA_DOC4CF_BIN`. For the hosted equivalent, use [Doc4CF reports](/api/endpoints#checks-and-conversion): send a signed-in user's token and JSON containing `operation` and `archive_base64` to `POST /v1/doc4cf/reports`. The response includes the report's `cache_key`, `source_digest`, and base64-encoded archive.

@@ -1,4 +1,5 @@
 import { getCollection } from "astro:content";
+import { getSlugs } from "fumadocs-core/source";
 import { toFumadocsSource } from "@fumadocs/astro/source";
 import { createPress } from "@fumapress/astro/config";
 import { aiPlugin, mcpPlugin } from "@fumapress/ai";
@@ -60,9 +61,27 @@ async function guardChat(request: Request): Promise<Response | undefined> {
   if (!success) return new Response("Too many requests", { status: 429 });
 }
 
+const endpoints = await openapi.staticSource({ baseDir: "libraries/api/endpoints", groupBy: "tag", meta: true });
+// Group operations in the sidebar while keeping published operation URLs stable.
+for (const file of endpoints.files) {
+  if (file.type === "page") {
+    file.slugs = ["api", file.path.split("/").pop()!.replace(/\.mdx$/, "")];
+  } else if (file.path === "libraries/api/endpoints/meta.json") {
+    file.data.title = "Endpoints";
+  }
+}
+
+const guides = toFumadocsSource(await getCollection("docs"), await getCollection("meta"));
+const libraryPaths = new Set(["api", "graphql", "cli", "mcp-tools", "core"]);
+for (const file of guides.files) {
+  if (!libraryPaths.has(file.path.split("/")[0])) continue;
+  if (file.type === "page") file.slugs = getSlugs(file.path);
+  file.path = "libraries/" + file.path;
+}
+
 export default createPress({
-  docs: toFumadocsSource(await getCollection("docs"), await getCollection("meta")),
-  openapi: await openapi.staticSource({ baseDir: "api" }),
+  docs: guides,
+  openapi: endpoints,
 }).plugins(
   openapiPlugin({ server: openapi }),
   mcpPlugin(),
@@ -72,7 +91,14 @@ export default createPress({
     beforeRequest: guardChat,
   }),
 ).config({
+  ui: {
+    layoutProps: {
+      nav: {
+        title: <span className="corpora-brand"><img src="/corpora-logo.svg" width="24" height="24" alt="" /><span>Corpora</span><b>DOCS</b></span>,
+      },
+    },
+  },
   site: {
-    name: "Corpora API",
+    name: "Corpora Docs",
   },
 });

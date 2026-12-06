@@ -6,3 +6,7 @@
 dist
 .astro
 .vercel
+
+# Built from the pinned Core model snapshot.
+/content/core/models/
+/public/reference/models/

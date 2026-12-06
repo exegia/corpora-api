@@ -1,0 +1,11 @@
+{
+  "title": "Libraries",
+  "defaultOpen": true,
+  "pages": [
+    "api",
+    "graphql",
+    "cli",
+    "mcp-tools",
+    "core"
+  ]
+}

@@ -1,0 +1,27 @@
+---
+title: "Testing"
+description: "Check which server is connected and run a small tool call."
+---
+
+In your MCP client, open the tool list and run one check for your server.
+
+| Server | Tool | Expected result |
+| --- | --- | --- |
+| Docs | `search` | Matching pages for a term such as “validate” |
+| Source checks | `check_xml_structure` | Source diagnostics for the supplied XML |
+| Private reports | `read_corpus_report` | Your report for a cache key created under the same user session |
+
+## Watch a tool run
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcSet="/images/mcp/check-xml.png" />
+  <img src="/images/mcp/check-xml.gif" width="910" height="256" alt="check_xml_structure returned the source ID example.xml, its SHA-256 digest and an empty diagnostics array." />
+</picture>
+
+[Download the runnable Python example](/examples/check-xml.py). From a configured API checkout, run `uv run python check-xml.py` with the [Core checker](/api/testing#local-test-token) on your path.
+
+[Connection settings and sample arguments](/mcp-tools) · [QA and cleanup](/core/qa-testing) · [Agent instructions](/support/agents)
+
+## Provider plugins
+
+Dedicated Corpora installation plugins for ChatGPT and Claude are planned. Use the remote URLs in [Connect a client](/mcp-tools#connect-a-client) with a client that supports Streamable HTTP.

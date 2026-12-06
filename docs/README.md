@@ -1,4 +1,4 @@
-# Corpora API docs
+# Corpora Docs
 
 Astro/Fumapress site for `docs.exegia.co`. Its `/api` pages are generated from
 `openapi.json`, exported from the FastAPI app with
@@ -31,16 +31,26 @@ AI chat uses Vercel's deployment OIDC token for AI Gateway authentication, or
 caps body size, message count, and requests per hour. `/llms.txt` and
 `/llms-full.txt` are generated automatically.
 
-## Content map
+## Content sources
 
-- `content/api/index.mdx`: beginner API overview.
-- `content/api/`: quickstart, authentication, corpus lifecycle, architecture, testing, endpoint directory.
-- `content/cli/`: the `corpora` command line: install, every command and option, exit codes.
-  Owned by `exegia/homebrew-corpora` changes; its agents update this page when a CLI change
-  merges to `dev`. Terminal previews in `public/images/cli/` come from that repository's
-  `docs/record.py`.
-- `content/core/`: core introduction and shared QA cleanup instructions.
+The sidebar groups setup, contributor help and five library references. The API
+operations keep their published URLs when grouped under Endpoints. The CLI
+examples and recordings come from `exegia/homebrew-corpora`.
 
-The API repository owns these public pages. Core repository contributor markdown
-is linked explicitly; it is not automatically mirrored onto this website.
-The endpoint directory links to the generated operation pages under `/api`.
+The model catalog reads the Core schema and generated sources in
+`public/reference`. To refresh them after updating the API's
+`corpora-schema-types` pin, run the following from the repository root:
+
+```sh
+uv run python docs/scripts/refresh-core-reference.py /path/to/corpora-core
+```
+
+The docs build generates a page per named type plus language downloads.
+TypeScript, Rust and Swift declarations come from Core. Python uses its upstream
+bindings when available. Additional Python, Kotlin and C# examples describe wire
+shapes. The language index distinguishes source modules from declaration excerpts.
+
+The GraphQL explorer uses the SDL from the [development gateway snapshot](https://github.com/exegia/corpora-api/tree/d6b89d6d7dffe80489e7dbc2af1b7a614b1f0000/graphql).
+Schema queries execute in the browser. The downloadable live explorer sends
+requests through loopback to the developer's gateway. MCP setup lives under
+`/mcp-tools`; the documentation MCP server owns `/mcp`.

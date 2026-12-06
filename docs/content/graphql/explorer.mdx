@@ -1,0 +1,28 @@
+---
+title: "Live explorer"
+description: "Send queries and variables to your own development gateway."
+---
+
+## Explore the schema here
+
+Choose an example or edit the query. This runs against the pinned schema in your browser. Use the local gateway below for requests that read or write data.
+
+<SchemaExplorer />
+
+## Query a running gateway
+
+Start the [gateway](/graphql/testing). In a fresh directory, download the explorer and its local Vite configuration.
+
+```bash
+mkdir corpora-explorer
+cd corpora-explorer
+curl -fsS https://docs.exegia.co/reference/graphql-explorer.html -o index.html
+curl -fsS https://docs.exegia.co/reference/explorer.vite.mjs -o vite.config.mjs
+npx --yes vite@8.3.8 --config vite.config.mjs
+```
+
+<Cards>
+<Card title="Open the local explorer" href="http://127.0.0.1:4174" description="Run Gateway health, inspect schema fields, or read passages." />
+</Cards>
+
+Requests go through the local explorer to `127.0.0.1:4000/v1/graphql`. Use **Variables** for the corpus ID and the optional bearer field for your test session. The token lives in the open page until you clear it or reload. The gateway forwards it to its configured API origin.

@@ -563,7 +563,12 @@ def spelling(request: SpellingRequest) -> dict[str, Any]:
     return bridge.run(request.model_dump(), needs_dictionaries=True)
 
 
-@app.get("/v1/health", tags=["service"], summary="Service health")
+@app.get(
+    "/v1/health",
+    tags=["service"],
+    summary="Service health",
+    responses={200: {"content": {"application/json": {"example": {"status": "ok"}}}}},
+)
 @app.get("/health", include_in_schema=False)
 def health() -> dict[str, str]:
     return {"status": "ok"}
