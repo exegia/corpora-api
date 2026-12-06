@@ -185,6 +185,22 @@ class DraftStore:
             "next_offset": offset + limit if len(heads) > limit else None,
         }
 
+    def stage(self, head: DraftHead, data: bytes) -> None:
+        url, headers = self._config()
+        try:
+            response = self.client.post(
+                f"{url}/storage/v1/object/{BUCKET}/{quote(head.object_key, safe='/')}",
+                headers={**headers, "Content-Type": "application/zip", "x-upsert": "false"},
+                content=data,
+            )
+        except httpx.HTTPError as error:
+            raise HTTPException(
+                status_code=503, detail="Working draft archive could not be staged"
+            ) from error
+        if response.status_code not in (200, 201, 400, 409):
+            raise HTTPException(status_code=503, detail="Working draft archive could not be staged")
+        self._download(head)
+
     def create(
         self, owner: str, job_id: str, jobs: Any, validator: Any
     ) -> tuple[dict[str, Any], bool]:
@@ -237,20 +253,7 @@ class DraftStore:
             "version": version,
         }
         head = self._head(value, owner, document_id)
-        url, headers = self._config()
-        try:
-            response = self.client.post(
-                f"{url}/storage/v1/object/{BUCKET}/{quote(head.object_key, safe='/')}",
-                headers={**headers, "Content-Type": "application/zip", "x-upsert": "false"},
-                content=data,
-            )
-        except httpx.HTTPError as error:
-            raise HTTPException(
-                status_code=503, detail="Working draft archive could not be staged"
-            ) from error
-        if response.status_code not in (200, 201, 400, 409):
-            raise HTTPException(status_code=503, detail="Working draft archive could not be staged")
-        self._download(head)
+        self.stage(head, data)
         result = self._rpc(
             "provision",
             owner,

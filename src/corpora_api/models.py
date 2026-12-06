@@ -141,6 +141,86 @@ class CorpusNodeDetailResponse(BaseModel):
     occurrences_in_section: int
 
 
+class AIChangeEntry(BaseModel):
+    change_id: str
+    operation_id: str | None = None
+    corpus: str
+    version: str
+    node_id: int
+    field: str
+    previous_value: str | None
+    new_value: str | None
+    resp: list[str] = Field(min_length=2)
+    applied_by: str
+    applied_at: datetime
+    reverts: str | None = None
+
+
+class AIApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmation_token: str | None = Field(default=None, max_length=128)
+
+
+class AIApplyResponse(BaseModel):
+    suggestion_id: str
+    status: Literal["pending", "applied", "rejected", "stale"]
+    change: AIChangeEntry
+    operation_id: str | None = None
+    changes: list[AIChangeEntry] = Field(default_factory=list)
+
+
+class AIUndoResponse(BaseModel):
+    reverted_change_id: str
+    revert: AIChangeEntry
+    reverts: list[AIChangeEntry]
+    operation_id: str
+
+
+class AIPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["apply", "undo"]
+    target_id: str = Field(min_length=1, max_length=100)
+
+
+class AIConfirmationRequest(AIPreviewRequest):
+    confirmed: Literal[True]
+    preview_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class AIArchiveReference(BaseModel):
+    feature: str
+    source_node: int
+
+
+class AIPreviewResponse(BaseModel):
+    action: Literal["apply", "undo"]
+    suggestion_id: str
+    corpus: str
+    revision: str
+    version: str
+    thread_revision: int
+    target_node: int
+    diff: list[AIChatDiffRow]
+    affected_nodes: int
+    affected_documents: int
+    node_type: str
+    sample_text: str
+    archive_reference_count: int
+    archive_references: list[AIArchiveReference]
+    preview_id: str
+
+
+class AIConfirmationResponse(BaseModel):
+    confirmation_token: str
+    expires_at: datetime
+
+
+class AIChangeLog(BaseModel):
+    corpus: str
+    entries: list[AIChangeEntry]
+    next_offset: int | None = None
+
+
 class DraftCreateRequest(BaseModel):
     job_id: str
 
