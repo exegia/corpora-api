@@ -5,22 +5,37 @@ description: Make a safe request before setting up authentication
 
 ## 1. Ask whether the API is running
 
-Open a terminal and paste:
+<Tabs items={["curl","JavaScript","Response"]}>
+<Tab value="curl">
 
 ```bash
 curl --fail-with-body --silent --show-error \
   https://api.exegia.co/v1/health
 ```
 
-Expected response, HTTP **200**:
+</Tab>
+<Tab value="JavaScript">
+
+Run in a modern Node.js console:
+
+```js
+const response = await fetch("https://api.exegia.co/v1/health");
+console.log(response.status, await response.json());
+```
+
+</Tab>
+<Tab value="Response">
+
+HTTP 200
 
 ```json
 {"status":"ok"}
 ```
 
-`GET` means “read.” A **200** status means the request succeeded. **JSON** is the structured text inside the response: here, the field `status` has the value `ok`.
+</Tab>
+</Tabs>
 
-No account or token is needed for this request. A healthy response proves the API process can answer; it does not test every database, converter, or stored corpus.
+This public check confirms the API process can answer. Test a specific feature to verify its backing services.
 
 ## 2. Read the basic deployment flags
 

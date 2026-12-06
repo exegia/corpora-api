@@ -19,13 +19,22 @@ The capability flags are limited: `hub_writable` refers to legacy storage, not t
 
 ### Service and identity
 
+<Accordions>
+<Accordion title="Browse service and identity operations">
+
 | Operation | Path | Access |
 | --- | --- | --- |
 | [GET Verified user identity](/api/user_identity_v1_auth_me_get) | `/v1/auth/me` | User |
 | [GET Deployment capabilities](/api/capabilities_v1_capabilities_get) | `/v1/capabilities` | Public |
 | [GET Service health](/api/health_v1_health_get) | `/v1/health` | Public |
 
+</Accordion>
+</Accordions>
+
 ### Corpus lifecycle and reads
+
+<Accordions>
+<Accordion title="Browse corpus lifecycle and reads operations">
 
 | Operation | Path | Access |
 | --- | --- | --- |
@@ -46,7 +55,13 @@ The capability flags are limited: `hub_writable` refers to legacy storage, not t
 | [GET Get Visibility](/api/get_visibility_v1_corpora__corpus_id__visibility_get) | `/v1/corpora/{corpus_id}/visibility` | Public or user |
 | [PATCH Patch Visibility](/api/patch_visibility_v1_corpora__corpus_id__visibility_patch) | `/v1/corpora/{corpus_id}/visibility` | User |
 
+</Accordion>
+</Accordions>
+
 ### Corpus editing, recovery, and sharing
+
+<Accordions>
+<Accordion title="Browse corpus editing, recovery, and sharing operations">
 
 | Operation | Path | Access |
 | --- | --- | --- |
@@ -65,7 +80,13 @@ The capability flags are limited: `hub_writable` refers to legacy storage, not t
 | [GET Get Corpus Versions](/api/get_corpus_versions_v1_corpora__corpus_id__versions_get) | `/v1/corpora/{corpus_id}/versions` | User |
 | [POST Restore Version](/api/restore_version_v1_corpora__corpus_id__versions__sequence__restore_post) | `/v1/corpora/{corpus_id}/versions/{sequence}/restore` | User |
 
+</Accordion>
+</Accordions>
+
 ### Validation and ingestion
+
+<Accordions>
+<Accordion title="Browse validation and ingestion operations">
 
 | Operation | Path | Access |
 | --- | --- | --- |
@@ -74,7 +95,13 @@ The capability flags are limited: `hub_writable` refers to legacy storage, not t
 | [GET Download an owned schema-validated graph](/api/download_ingestion_v1_ingest__job_id__download_get) | `/v1/ingest/{job_id}/download` | User |
 | [POST Validate an uploaded corpus archive](/api/validate_corpus_upload_v1_validate_post) | `/v1/validate` | User |
 
+</Accordion>
+</Accordions>
+
 ### Checks and conversion
+
+<Accordions>
+<Accordion title="Browse checks and conversion operations">
 
 Authenticated Doc4CF reports accept a base64 ZIP containing a single TF corpus.
 The report includes a base64 ZIP of the output files, the input digest, and
@@ -104,7 +131,13 @@ Doc4CF checks the imported context against the corpus inventory before rendering
 | [POST Convert TEI to Text-Fabric](/api/convert_tei_v1_conversions_tei_to_tf_post) | `/v1/conversions/tei-to-tf` | Service |
 | [POST Detect or select language](/api/detect_language_v1_language_detect_post) | `/v1/language/detect` | Service |
 
+</Accordion>
+</Accordions>
+
 ### Older storage adapter
+
+<Accordions>
+<Accordion title="Browse older storage adapter operations">
 
 | Operation | Path | Access |
 | --- | --- | --- |
@@ -120,7 +153,13 @@ Doc4CF checks the imported context against the corpus inventory before rendering
 | [GET Read a page of corpus sections](/api/get_stored_corpus_sections_v1_storage__filename__sections_get) | `/v1/storage/{filename}/sections` | User |
 | [GET Read a corpus version history](/api/get_stored_corpus_versions_v1_storage__filename__versions_get) | `/v1/storage/{filename}/versions` | User |
 
+</Accordion>
+</Accordions>
+
 ### Project membership and links
+
+<Accordions>
+<Accordion title="Browse project membership and links operations">
 
 | Operation | Path | Access |
 | --- | --- | --- |
@@ -143,7 +182,13 @@ Doc4CF checks the imported context against the corpus inventory before rendering
 | [POST Import References](/api/import_references_v1_projects__project_id__references_import_post) | `/v1/projects/{project_id}/references/import` | User |
 | [POST Preview Reference Import](/api/preview_reference_import_v1_projects__project_id__references_import_preview_post) | `/v1/projects/{project_id}/references/import-preview` | User |
 
+</Accordion>
+</Accordions>
+
 ### References and AI
+
+<Accordions>
+<Accordion title="Browse references and ai operations">
 
 | Operation | Path | Access |
 | --- | --- | --- |
@@ -207,6 +252,9 @@ For a corpus-wide suggestion, the signed-in client completes these steps.
 4. Send the returned `confirmation_token` in the apply or undo request body.
    It expires after five minutes. A new confirmation replaces the prior one for
    that action. An updated thread or draft requires a fresh preview.
+
+</Accordion>
+</Accordions>
 
 ## Limits and response formats
 

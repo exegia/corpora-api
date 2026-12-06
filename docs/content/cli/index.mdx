@@ -3,31 +3,58 @@ title: Corpora CLI
 description: Convert, validate and browse texts from your terminal
 ---
 
-`corpora` runs Corpora's conversion, validation and browsing on your own machine. It is a thin layer over [corpora-core](https://github.com/exegia/corpora-core): each command runs core's own tools.
-
 ## Install
 
-**1. Install.** With Homebrew (macOS and Linux):
+<Tabs items={["Homebrew", "Install script"]}>
+<Tab value="Homebrew">
+
+On macOS or Linux with Homebrew:
 
 ```bash
 brew install exegia/corpora/cli
-```
-
-Or without Homebrew (needs `python3.13`):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/exegia/homebrew-corpora/main/install.sh | bash
-```
-
-Add `-s -- --version vX.Y.Z` to pin a release, or `-s -- --uninstall` to remove it.
-
-**2. Check it works:**
-
-```bash
 corpora --help
 ```
 
-**3. Install the corpora-core tools.** The CLI does not bundle them. Put them on `PATH`, or point a variable at each one:
+</Tab>
+<Tab value="Install script">
+
+With `python3.13` on your path:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/exegia/homebrew-corpora/main/install.sh | bash
+corpora --help
+```
+
+Pass `-s -- --version vX.Y.Z` to Bash to pin a release, or `-s -- --uninstall` to remove it.
+
+</Tab>
+</Tabs>
+
+## Set up the reader
+
+With Git, uv, and Python 3.13, install the Core validator and reader in their locked environment. Run these commands from the directory where you want to keep the Core checkout.
+
+```bash
+git clone https://github.com/exegia/corpora-core.git
+uv sync --locked --project corpora-core/packages/corpus-validate
+export CORPORA_VALIDATE_BIN="$PWD/corpora-core/packages/corpus-validate/.venv/bin/corpora-validate"
+export CORPORA_CORE_PYTHON="$PWD/corpora-core/packages/corpus-validate/.venv/bin/python"
+```
+
+Try the five-word example:
+
+```bash
+curl -fsSL https://docs.exegia.co/fixtures/tiny.corpus -o tiny.corpus
+corpora validate tiny.corpus --json
+corpora show tiny.corpus --ref Mini --limit 1 --json
+```
+
+The first command after download reports `valid: true`. The second returns the passage “In the gap and out.”
+
+<Accordions>
+<Accordion title="Set up conversion tools for EPUB, TEI, or PDF">
+
+Install the helper for your source format and place it on `PATH`, or set its executable path explicitly.
 
 | For | Tools | Variables |
 | --- | --- | --- |
@@ -36,19 +63,30 @@ corpora --help
 | PDF | `pdf-to-tf`, `corpora-pdf-extract` | `CORPORA_PDF_TO_TF_BIN`, `CORPORA_PDF_EXTRACT_BIN` |
 | `validate`, `show` | `corpora-validate` | `CORPORA_VALIDATE_BIN`, `CORPORA_CORE_PYTHON` |
 
+Follow the Core setup for [EPUB](https://github.com/exegia/corpora-core/tree/dev/packages/epub-to-tf), [TEI](https://github.com/exegia/corpora-core/tree/dev/packages/tei-to-tf), or [PDF](https://github.com/exegia/corpora-core/tree/dev/packages/pdf-to-tf).
+
+</Accordion>
+</Accordions>
+
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| [`convert`](#convert) | Turn an EPUB, TEI or PDF source into a Text-Fabric bundle |
-| [`validate`](#validate) | Check that Text-Fabric and Context-Fabric can load a corpus |
-| [`show`](#show) | Browse sections, passages and nodes |
-| [`tui`](#tui) | Do all of the above in a terminal app |
-| [`rex`](#rex) | Run commands in Rex panes and tabs |
-| [`schema`](#schema-and-reconcile) / [`reconcile`](#schema-and-reconcile) | Find what a conversion lost compared with its source |
-| [`references`](#references) | Select, link and retrieve exact passages offline |
-| [`doc4cf`](#doc4cf) | Generate reports from a local Text-Fabric bundle |
-| [`sidecar`](#sidecar) | Run EPUB jobs for the desktop app |
+<Tabs items={["Convert and check", "Read and link", "Integrate"]}>
+<Tab value="Convert and check">
+
+[Convert a source](#convert) into a TF bundle. [Validate the bundle](#validate) with both loaders. [Compare it to the source](#schema-and-reconcile) to find missing structure.
+
+</Tab>
+<Tab value="Read and link">
+
+[Browse a section or node](#show), open the [terminal app](#tui), or [link exact passages](#references) from offline snapshots.
+
+</Tab>
+<Tab value="Integrate">
+
+[Run in Rex panes](#rex), [export Doc4CF reports](#doc4cf), or [serve EPUB jobs to the desktop app](#sidecar).
+
+</Tab>
+</Tabs>
 
 These commands ship in [Corpora CLI v3.0.0](https://github.com/exegia/homebrew-corpora/releases/tag/v3.0.0). Use `corpora COMMAND --help` for command-specific options.
 
@@ -67,6 +105,9 @@ corpora convert edition.xml -o edition-tf -- --choice edited
 corpora convert scan.pdf -o scan-tf -- --languages eng+heb
 ```
 
+<Accordions>
+<Accordion title="Options and arguments">
+
 | Option | What it does |
 | --- | --- |
 | `SOURCE` | An EPUB, a TEI file or folder, or a PDF |
@@ -75,6 +116,9 @@ corpora convert scan.pdf -o scan-tf -- --languages eng+heb
 | `--repair` | EPUB only: apply the core's audited fixes, such as HTML entities like `&nbsp;`. Every fix is logged in the bundle |
 | `--max-slots` | EPUB and TEI: character limit. EPUB defaults to `8000000`; there is no upper ceiling |
 | `-- OPTIONS` | TEI and PDF only: passed to `tei-to-tf` or `pdf-to-tf` unchanged |
+
+</Accordion>
+</Accordions>
 
 The bundle path is the only line on standard output. `corpora convert-epub SOURCE --output DIR` is the EPUB-only form of the same command.
 
@@ -91,20 +135,7 @@ Raise the limit and run it again, for example `--max-slots 20000000`. Covers and
 
 ## validate
 
-```console
-$ corpora validate field-guide-tf
-╭─────── corpus validation ────────╮
-│  ✅ Validation: valid            │
-│  stat              value         │
-│  ───────────────────────         │
-│  max_node          126           │
-│  max_slot          103           │
-│  check                   result  │
-│  ──────────────────────────────  │
-│  context_fabric_load     ✅      │
-│  text_fabric_load        ✅      │
-╰──────────────────────────────────╯
-```
+![Recorded terminal output for a valid corpus, with passing Text-Fabric and Context-Fabric loader checks.](/images/cli/corpora-validate.svg)
 
 `CORPUS` is a bundle folder from `convert`, or a `.zip`, `.corpus`, `.cusx` or `.ctei` archive. `--json` prints the verdict as one JSON object, errors included.
 
@@ -120,6 +151,9 @@ ref                               passage
                                   remains.See above.
 ```
 
+<Accordions>
+<Accordion title="Options and arguments">
+
 | Option | What it does |
 | --- | --- |
 | `CORPUS` | A bundle folder or an archive, as for `validate` |
@@ -130,6 +164,9 @@ ref                               passage
 | `--versions` | Print the version history |
 | `--offset`, `--limit` | Page through passages or sections. Default limit `50` |
 | `--json` | Print core's result as one JSON object |
+
+</Accordion>
+</Accordions>
 
 ## tui
 
@@ -148,11 +185,17 @@ $ corpora rex run --where right validate field-guide-tf
 {"block_id":"block:01a2…","exit_code":0}
 ```
 
+<Accordions>
+<Accordion title="Subcommands and options">
+
 | Subcommand | What it does |
 | --- | --- |
 | `run COMMAND …` | Run `corpora COMMAND …` in a new pane. `--where below\|right\|window`, `--label`, `--no-wait`, `--timeout`. Exits with the command's status |
 | `workspace` | Open a tab with the terminal app beside a shell |
 | `scripts` | Print the folder of the Lua scripts and `actions.lua` |
+
+</Accordion>
+</Accordions>
 
 ## schema and reconcile
 
@@ -162,6 +205,9 @@ $ corpora rex run --where right validate field-guide-tf
 corpora schema book.epub -o book.schema.json
 corpora reconcile book-tf --schema book.schema.json --yes --report report.md
 ```
+
+<Accordions>
+<Accordion title="Options and arguments">
 
 | `schema` option | What it does |
 | --- | --- |
@@ -185,6 +231,9 @@ corpora reconcile book-tf --schema book.schema.json --yes --report report.md
 | `--patch-dir` | Write append-only `.tf` patches for missing units |
 | `-q`, `--quiet` | No report on screen |
 
+</Accordion>
+</Accordions>
+
 ## references
 
 Works offline from text snapshots. A stale or ambiguous anchor fails instead of guessing.
@@ -194,12 +243,18 @@ corpora references check reference.json
 corpora references retrieve target.json --snapshot target-snapshot.json
 ```
 
+<Accordions>
+<Accordion title="Subcommands and options">
+
 | Subcommand | Options |
 | --- | --- |
 | `check REFERENCE` | Validate a reference JSON file and print it unchanged |
 | `retrieve ENDPOINT` | `--snapshot` (required). Print the exact selected text |
 | `select` | `--snapshot` (required), then `--quote` **or** `--start`/`--end`, and `-o` |
 | `create` | `--source`, `--target`, `--source-snapshot`, `--creator` (required); `--target-snapshot`, `--relationship` (default `core:related`), `-o` |
+
+</Accordion>
+</Accordions>
 
 ## doc4cf
 
@@ -265,6 +320,8 @@ The existing unversioned `/convert` service has its own contract. [Hosted endpoi
 
 
 ## Exit codes
+
+If `corpora --help` works but `show` or `validate` exits 2, check both executable paths in [reader setup](#set-up-the-reader). For a conversion error, inspect stderr. Use `--json` on `validate` to inspect the verdict.
 
 | Code | Meaning |
 | --- | --- |

@@ -3,9 +3,10 @@ title: How the pieces connect
 description: Follow a request from the desktop to stored text
 ---
 
-Think of the API as a front desk. Your app asks for work; the API checks who is asking and calls the right service.
-
 ![A desktop or web app sends HTTPS requests to the Corpora API. The API checks identities and metadata in Supabase, reads private archive bytes from Hugging Face, and runs Corpora Core to validate or read the text.](/images/api-connections.svg)
+
+<Accordions>
+<Accordion title="Responsibilities of each service">
 
 | Piece | Its job |
 | --- | --- |
@@ -14,6 +15,9 @@ Think of the API as a front desk. Your app asks for work; the API checks who is 
 | Supabase | Holds authentication, ownership, visibility, metadata, operation receipts, and the authoritative corpus version pointer; ingestion jobs also use private Storage |
 | Hugging Face | Stores corpus archive bytes in a private repository per corpus |
 | Corpora Core and its readers | Validate archives, load their structure, and return text or findings |
+
+</Accordion>
+</Accordions>
 
 ## What happens when you read a corpus?
 

@@ -9,6 +9,7 @@ export default defineConfig({
   adapter: vercel(),
   integrations: [
     press({
+      components: "./src/mdx-components.tsx",
       collections: { docs: { dir: "content" } },
       lastModified: true,
       includeProcessedMarkdown: true,
