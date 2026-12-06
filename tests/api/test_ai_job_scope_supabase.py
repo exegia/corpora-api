@@ -24,6 +24,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.mark.usefixtures("local_session_rpc")
 def test_job_scope_through_local_auth_postgrest_and_storage(tmp_path, monkeypatch):
     psycopg = pytest.importorskip("psycopg")
     url, dsn = os.environ["API_URL"].rstrip("/"), os.environ["DB_URL"]

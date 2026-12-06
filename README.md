@@ -106,7 +106,7 @@ completes. Later sensitive operations must recheck Hub privacy.
 
 The opt-in `tests/api/test_corpus_creation_supabase.py` test runs against an empty
 disposable local Supabase stack (`CORPORA_TEST_LOCAL_SUPABASE=1` with `API_URL`,
-`DB_URL`, `ANON_KEY` and `SERVICE_ROLE_KEY`). It uses real Auth, PostgREST and SQL
+`DB_URL`, `ANON_KEY`, `PUBLISHABLE_KEY` and `SERVICE_ROLE_KEY`). It uses real Auth, PostgREST and SQL
 permissions with simulated Hub calls, and removes its fixture schema and users.
 
 After applying `corpus_metadata_api`, `GET /v1/corpora` lists the signed-in

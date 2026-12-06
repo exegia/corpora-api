@@ -19,6 +19,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.parametrize("with_restrictive_policy", [False, True])
+@pytest.mark.usefixtures("local_session_rpc")
 def test_project_owner_is_authenticated_and_cannot_be_forged(with_restrictive_policy, monkeypatch):
     psycopg = pytest.importorskip("psycopg")
     url, dsn = os.environ["API_URL"].rstrip("/"), os.environ["DB_URL"]
