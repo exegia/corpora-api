@@ -11,13 +11,14 @@ Choose an example or edit the query. This runs against the pinned schema in your
 
 ## Query a running gateway
 
-Start the [gateway](/graphql/testing). In a fresh directory, download the explorer and its local Vite configuration.
+Start the [gateway](/graphql/testing). Save both files from this build into the same directory:
+
+1. <a href="/reference/graphql-explorer.html" download="index.html">Download index.html</a>
+2. <a href="/reference/explorer.vite.mjs" download="vite.config.mjs">Download vite.config.mjs</a>
+
+From that directory, run:
 
 ```bash
-mkdir corpora-explorer
-cd corpora-explorer
-curl -fsS https://docs.exegia.co/reference/graphql-explorer.html -o index.html
-curl -fsS https://docs.exegia.co/reference/explorer.vite.mjs -o vite.config.mjs
 npx --yes vite@8.3.8 --config vite.config.mjs
 ```
 
