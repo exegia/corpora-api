@@ -7,6 +7,7 @@ import logging
 import os
 import secrets
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
@@ -20,6 +21,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastmcp import FastMCP
 from starlette.background import BackgroundTask
 
+from corpora_api import doc4cf_routes
 from corpora_api.auth import (
     SessionCheckUnavailable,
     UserAuthError,
@@ -91,12 +93,27 @@ from corpora_api.ingest_worker import (
     run_docling_worker,
 )
 from corpora_api.models import (
+    AIApplyRequest,
+    AIApplyResponse,
+    AIChangeLog,
     AIChatErrorInfo,
     AIChatEvent,
     AIChatRequest,
+    AIConfirmationRequest,
+    AIConfirmationResponse,
+    AIMessageCreate,
+    AIMessageList,
+    AIPreviewRequest,
+    AIPreviewResponse,
     AIProvider,
     AIProvidersResponse,
     AIScopeRequest,
+    AISuggestionList,
+    AIThread,
+    AIThreadCreate,
+    AIThreadList,
+    AIThreadMessage,
+    AIUndoResponse,
     AIValidationResponse,
     CorpusContentResponse,
     CorpusIndexResponse,
@@ -137,8 +154,11 @@ from corpora_api.storage import (
     StoredCorpusNotFound,
 )
 from corpora_api.storage_detail import read_stored_archive_view
+from corpora_api.suggestion_apply import SuggestionService
 from corpora_api.tf_check import MAX_ARCHIVE_BYTES as MAX_TF_ARCHIVE_BYTES
 from corpora_api.tf_check import TFArchiveRejected, check_tf_archive
+from corpora_api.thread_store import ThreadStore
+from corpora_api.threads import ScopeConflict, ThreadService
 from corpora_api.validation import (
     MAX_VALIDATION_ARCHIVE_BYTES,
     ValidationBridge,
@@ -156,15 +176,27 @@ ingest_store = IngestStore()
 conversion_artifact_store = ConversionArtifactStore()
 corpus_storage = CorpusStorage()
 draft_store = DraftStore()
+thread_store = ThreadStore()
 logger = logging.getLogger(__name__)
 mcp = FastMCP("Corpora checks and Text-Fabric validator")
+report_mcp = FastMCP("Private Doc4CF reports")
+doc4cf_routes.register_tools(report_mcp)
+report_mcp_app = report_mcp.http_app(path="/", stateless_http=True)
 mcp_app = mcp.http_app(path="/", stateless_http=True)
 USER_AUTH_PATHS = frozenset({"/v1/auth/me", "/v1/validate", "/v1/storage"})
+
+
+def _curation_path(path: str) -> bool:
+    return path in {"/v1/ai/threads", "/v1/ai/changes", "/v1/ai/confirmations"} or path.startswith(
+        ("/v1/ai/threads/", "/v1/ai/suggestions/", "/v1/ai/changes/", "/v1/ai/confirmations/")
+    )
 
 
 def user_auth_path(path: str) -> bool:
     return (
         path in USER_AUTH_PATHS
+        or _curation_path(path)
+        or path.startswith("/v1/doc4cf/")
         or path.startswith("/v1/storage/")
         or path == "/v1/ai/drafts"
         or path.startswith("/v1/ai/drafts/")
@@ -181,6 +213,12 @@ def user_auth_path(path: str) -> bool:
     )
 
 
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    async with mcp_app.lifespan(application), report_mcp_app.lifespan(application):
+        yield
+
+
 app = FastAPI(
     title="Corpora API",
     summary="Source-bound text checks from corpora-core",
@@ -191,7 +229,7 @@ app = FastAPI(
         "TEI, EPUB, and PDF conversion endpoints return bounded ZIP bundles."
     ),
     version="0.1.0",
-    lifespan=mcp_app.lifespan,
+    lifespan=lifespan,
     openapi_url="/v1/openapi.json",
     docs_url="/v1/docs",
     redoc_url=None,
@@ -201,6 +239,7 @@ app = FastAPI(
     ],
 )
 app.include_router(project_corpora_router)
+app.include_router(doc4cf_routes.router)
 app.include_router(project_members_router)
 app.include_router(project_link_router)
 app.include_router(project_discovery_router)
@@ -211,6 +250,16 @@ app.include_router(corpus_edit_router)
 app.include_router(corpus_access_router)
 app.include_router(corpus_detail_router)
 app.include_router(corpus_version_history_router)
+
+
+async def _inactive_session(credential: str) -> JSONResponse | None:
+    try:
+        active = await run_in_threadpool(ingest_session_active, credential)
+    except SessionCheckUnavailable:
+        return JSONResponse(status_code=503, content={"detail": "Session check unavailable"})
+    if not active:
+        return JSONResponse(status_code=401, content={"detail": "Session is no longer active"})
+    return None
 
 
 @app.middleware("http")
@@ -249,24 +298,26 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
         return JSONResponse(status_code=401, content={"detail": "Invalid bearer token"})
 
     if (
-        request.url.path == "/v1/ingest"
+        _curation_path(request.url.path)
+        or request.url.path == "/v1/ingest"
+        or request.url.path.startswith("/v1/doc4cf/")
         or request.url.path.startswith("/v1/ingest/")
         or request.url.path == "/v1/ai/drafts"
         or request.url.path.startswith("/v1/ai/drafts/")
     ):
-        try:
-            active = await run_in_threadpool(ingest_session_active, credential)
-        except SessionCheckUnavailable:
-            return JSONResponse(status_code=503, content={"detail": "Session check unavailable"})
-        if not active:
-            return JSONResponse(status_code=401, content={"detail": "Session is no longer active"})
+        denial = await _inactive_session(credential)
+        if denial is not None:
+            return denial
 
     request.state.user_id = claims["sub"]
     request.state.user_claims = claims
     context_token = current_user_id.set(claims["sub"])
     credential_context = current_user_token.set(credential)
     try:
-        return await call_next(request)
+        response = await call_next(request)
+        if _curation_path(request.url.path) or request.url.path.startswith("/v1/doc4cf/"):
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
     finally:
         current_user_token.reset(credential_context)
         current_user_id.reset(context_token)
@@ -294,6 +345,7 @@ app.add_middleware(
         "X-AI-Provider",
         "X-AI-Api-Key",
         "X-AI-Model",
+        "Idempotency-Key",
     ],
 )
 
@@ -1127,6 +1179,51 @@ async def get_working_draft_sections(
     )
 
 
+@app.get(
+    "/v1/ai/drafts/{draft_id}/nodes/{node}",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_node(
+    draft_id: str, node: int, response: Response, user_id: Annotated[str, Depends(require_user)]
+) -> dict[str, Any]:
+    """Read one Text-Fabric node from the owned draft revision."""
+    if node < 1:
+        raise HTTPException(status_code=422, detail="Expected a positive node ID")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(draft_store.read_view, user_id, draft_id, "node", node=node)
+
+
+@app.get(
+    "/v1/ai/drafts/{draft_id}/content",
+    tags=["ai"],
+    response_model=DraftReadResponse,
+    responses={**_STORAGE_DETAIL_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def get_working_draft_content(
+    draft_id: str,
+    response: Response,
+    user_id: Annotated[str, Depends(require_user)],
+    ref: str | None = None,
+    fmt: str | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Read a page of passages with Text-Fabric node IDs from the owned draft revision."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await run_in_threadpool(
+        draft_store.read_view,
+        user_id,
+        draft_id,
+        "content",
+        ref=ref,
+        fmt=fmt,
+        offset=offset,
+        limit=limit,
+    )
+
+
 @app.get("/v1/ai/drafts/{draft_id}/archive", tags=["ai"], responses=_STORAGE_DETAIL_RESPONSES)
 async def download_working_draft(
     draft_id: str, user_id: Annotated[str, Depends(require_user)]
@@ -1210,6 +1307,10 @@ async def ai_validate(
     from corpora_api.ai_validation import validate_hub_scope, validate_scope
 
     response.headers["Cache-Control"] = "no-store"
+    if request.scope.corpus.startswith("draft:"):
+        denial = await _inactive_session(current_user_token.get())
+        if denial is not None:
+            return denial
     if request.scope.corpus.startswith("corpus:"):
         result = await validate_hub_scope(http_request.state.user_claims, request.scope)
     else:
@@ -1220,10 +1321,177 @@ async def ai_validate(
             user_id,
             request.scope,
             validator,
+            draft_store,
         )
     if isinstance(result, JSONResponse):
         result.headers["Cache-Control"] = "no-store"
     return result
+
+
+def _thread_owner(user_id: Annotated[str, Depends(require_user)]) -> str:
+    try:
+        return str(uuid.UUID(user_id))
+    except (ValueError, TypeError, AttributeError) as error:
+        raise HTTPException(401, "Verified user token required") from error
+
+
+def _thread_service(request: Request) -> ThreadService:
+    return ThreadService(
+        thread_store,
+        corpus_storage,
+        conversion_artifact_store,
+        draft_store,
+        validator,
+        request.state.user_claims,
+    )
+
+
+@app.exception_handler(ScopeConflict)
+async def thread_scope_conflict(request: Request, error: ScopeConflict) -> JSONResponse:
+    return error.response
+
+
+@app.post("/v1/ai/threads", tags=["ai"], response_model=AIThread)
+async def create_ai_thread(
+    request: AIThreadCreate,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> Any:
+    return await service.create(user_id, request.scope, idempotency_key)
+
+
+@app.get("/v1/ai/threads", tags=["ai"], response_model=AIThreadList)
+async def list_ai_threads(
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    corpus: str,
+    limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=512),
+) -> Any:
+    return await run_in_threadpool(service.list, user_id, corpus, limit, cursor)
+
+
+@app.get("/v1/ai/threads/{thread_id}", tags=["ai"], response_model=AIThread)
+async def get_ai_thread(
+    thread_id: str,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+) -> Any:
+    return await run_in_threadpool(service.get, user_id, thread_id)
+
+
+@app.post("/v1/ai/threads/{thread_id}/sections", tags=["ai"], response_model=AIThread)
+async def fork_ai_thread(
+    thread_id: str,
+    request: AIThreadCreate,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> Any:
+    return await service.fork(user_id, thread_id, request.scope, idempotency_key)
+
+
+@app.post("/v1/ai/threads/{thread_id}/messages", tags=["ai"], response_model=AIThreadMessage)
+async def create_ai_message(
+    thread_id: str,
+    request: AIMessageCreate,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> Any:
+    return await service.append(
+        user_id,
+        thread_id,
+        request.section_id,
+        request.content,
+        idempotency_key,
+    )
+
+
+@app.get("/v1/ai/threads/{thread_id}/messages", tags=["ai"], response_model=AIMessageList)
+async def list_ai_messages(
+    thread_id: str,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> Any:
+    return await run_in_threadpool(service.messages, user_id, thread_id, limit, offset)
+
+
+@app.get("/v1/ai/threads/{thread_id}/suggestions", tags=["ai"], response_model=AISuggestionList)
+async def list_ai_suggestions(
+    thread_id: str,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> Any:
+    return await run_in_threadpool(service.suggestions, user_id, thread_id, limit, offset)
+
+
+@app.post("/v1/ai/suggestions/{suggestion_id}/reject", tags=["ai"], status_code=204)
+async def reject_ai_suggestion(
+    suggestion_id: str,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+) -> Response:
+    await service.reject(user_id, suggestion_id)
+    return Response(status_code=204)
+
+
+@app.post("/v1/ai/suggestions/{suggestion_id}/apply", tags=["ai"], response_model=AIApplyResponse)
+def apply_ai_suggestion(
+    suggestion_id: str,
+    body: AIApplyRequest,
+    user_id: Annotated[str, Depends(_thread_owner)],
+) -> Any:
+    return SuggestionService(draft_store, thread_store).apply(
+        user_id, suggestion_id, body.confirmation_token
+    )
+
+
+@app.post("/v1/ai/changes/{change_id}/undo", tags=["ai"], response_model=AIUndoResponse)
+def undo_ai_change(
+    change_id: str,
+    user_id: Annotated[str, Depends(_thread_owner)],
+    body: AIApplyRequest | None = None,
+) -> Any:
+    return SuggestionService(draft_store, thread_store).undo(
+        user_id, change_id, body.confirmation_token if body else None
+    )
+
+
+@app.post("/v1/ai/confirmations/preview", tags=["ai"], response_model=AIPreviewResponse)
+def preview_ai_change(
+    body: AIPreviewRequest, user_id: Annotated[str, Depends(_thread_owner)]
+) -> Any:
+    return SuggestionService(draft_store, thread_store).preview(
+        user_id, body.target_id, body.action == "undo"
+    )
+
+
+@app.post("/v1/ai/confirmations", tags=["ai"], response_model=AIConfirmationResponse)
+def confirm_ai_change(
+    body: AIConfirmationRequest, user_id: Annotated[str, Depends(_thread_owner)]
+) -> Any:
+    return SuggestionService(draft_store, thread_store).confirm(
+        user_id, body.target_id, body.action == "undo", body.preview_id
+    )
+
+
+@app.get("/v1/ai/changes", tags=["ai"], response_model=AIChangeLog)
+def list_ai_changes(
+    corpus: str,
+    user_id: Annotated[str, Depends(_thread_owner)],
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    node_id: int | None = Query(default=None, ge=1),
+) -> Any:
+    return SuggestionService(draft_store, thread_store).changes(
+        user_id, corpus, limit, offset, node_id
+    )
 
 
 _REFERENCE_RESPONSES = {
@@ -1594,6 +1862,7 @@ def text_fabric_checker() -> str:
 
 
 app.mount("/v1/mcp", mcp_app)
+app.mount("/v1/doc4cf/mcp", report_mcp_app)
 
 
 def public_openapi() -> dict[str, Any]:

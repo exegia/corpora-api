@@ -8,6 +8,10 @@ RUN git checkout "$CORPORA_CORE_REF" && \
     cargo build --locked --release -p corpora-convert --bin corpora-epub-check && \
     cargo build --locked --release -p corpora-pdf --bin corpora-pdf-extract
 
+FROM core-builder AS doc4cf-source
+ARG DOC4CF_CORE_REF=0d9678925fcef76ba8ff18111fcc3d066cb2fa0c
+RUN git fetch --depth 1 origin "$DOC4CF_CORE_REF" && git worktree add --detach /doc4cf-core FETCH_HEAD
+
 FROM python:3.13-slim-bookworm
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
@@ -15,6 +19,8 @@ RUN apt-get update && \
       tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-heb && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+COPY --from=doc4cf-source /doc4cf-core/packages/doc4cf-tools /opt/doc4cf/packages/doc4cf-tools
+COPY --from=doc4cf-source /doc4cf-core/generated/python /opt/doc4cf/generated/python
 COPY --from=core-builder /core/target/release/corpora-text-check /usr/local/bin/corpora-text-check
 COPY --from=core-builder /core/target/release/corpora-epub-check /usr/local/bin/corpora-epub-check
 COPY --from=core-builder /core/target/release/corpora-pdf-extract /usr/local/bin/corpora-pdf-extract
@@ -26,6 +32,7 @@ COPY --from=core-builder /core/crates/corpora-core/tools/dictionaries.lock.json 
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN pip install --no-cache-dir uv && \
+    uv sync --locked --project /opt/doc4cf/packages/doc4cf-tools --no-dev --no-editable && \
     uv sync --locked --no-dev --no-editable && \
     uv pip install --no-editable --python /app/.venv/bin/python \
       /opt/core-packages/tei-to-tf \
@@ -42,6 +49,7 @@ ENV CORPORA_PDF_TO_TF_BIN=/app/.venv/bin/pdf-to-tf
 ENV CORPORA_EPUB_CHECK_BIN=/usr/local/bin/corpora-epub-check
 ENV CORPORA_PDF_EXTRACT_BIN=/usr/local/bin/corpora-pdf-extract
 ENV CORPORA_VALIDATE_BIN=/app/.venv/bin/corpora-validate
+ENV CORPORA_DOC4CF_BIN=/opt/doc4cf/packages/doc4cf-tools/.venv/bin/corpora-doc4cf
 ENV CORPORA_DICTIONARIES_DIR=/usr/local/share/corpora-dictionaries
 ENV PATH="/app/.venv/bin:${PATH}"
 ENV HOME=/tmp

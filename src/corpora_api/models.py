@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -138,6 +139,86 @@ class CorpusNodeDetailResponse(BaseModel):
     context: list[CorpusNodeContext]
     occurrences: int
     occurrences_in_section: int
+
+
+class AIChangeEntry(BaseModel):
+    change_id: str
+    operation_id: str | None = None
+    corpus: str
+    version: str
+    node_id: int
+    field: str
+    previous_value: str | None
+    new_value: str | None
+    resp: list[str] = Field(min_length=2)
+    applied_by: str
+    applied_at: datetime
+    reverts: str | None = None
+
+
+class AIApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmation_token: str | None = Field(default=None, max_length=128)
+
+
+class AIApplyResponse(BaseModel):
+    suggestion_id: str
+    status: Literal["pending", "applied", "rejected", "stale"]
+    change: AIChangeEntry
+    operation_id: str | None = None
+    changes: list[AIChangeEntry] = Field(default_factory=list)
+
+
+class AIUndoResponse(BaseModel):
+    reverted_change_id: str
+    revert: AIChangeEntry
+    reverts: list[AIChangeEntry]
+    operation_id: str
+
+
+class AIPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["apply", "undo"]
+    target_id: str = Field(min_length=1, max_length=100)
+
+
+class AIConfirmationRequest(AIPreviewRequest):
+    confirmed: Literal[True]
+    preview_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class AIArchiveReference(BaseModel):
+    feature: str
+    source_node: int
+
+
+class AIPreviewResponse(BaseModel):
+    action: Literal["apply", "undo"]
+    suggestion_id: str
+    corpus: str
+    revision: str
+    version: str
+    thread_revision: int
+    target_node: int
+    diff: list[AIChatDiffRow]
+    affected_nodes: int
+    affected_documents: int
+    node_type: str
+    sample_text: str
+    archive_reference_count: int
+    archive_references: list[AIArchiveReference]
+    preview_id: str
+
+
+class AIConfirmationResponse(BaseModel):
+    confirmation_token: str
+    expires_at: datetime
+
+
+class AIChangeLog(BaseModel):
+    corpus: str
+    entries: list[AIChangeEntry]
+    next_offset: int | None = None
 
 
 class DraftCreateRequest(BaseModel):
@@ -300,6 +381,65 @@ class AIChatErrorEvent(BaseModel):
 AIChatEvent = (
     AIChatTokenEvent | AIChatToolEvent | AIChatSuggestionEvent | AIChatDoneEvent | AIChatErrorEvent
 )
+
+
+class AIThreadSection(BaseModel):
+    id: str
+    scope: AINodeScope
+    created_at: datetime
+
+
+class AIThread(BaseModel):
+    id: str
+    corpus: str
+    pinned_scope: AINodeScope
+    sections: list[AIThreadSection]
+    created_at: datetime
+
+
+class AIThreadCreate(BaseModel):
+    scope: AINodeScope
+
+
+class AIThreadList(BaseModel):
+    threads: list[AIThread]
+    next_cursor: str | None = None
+
+
+class AIMessageCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    section_id: str
+    content: str = Field(min_length=1, max_length=32768)
+
+
+class AIThreadMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    section_id: str
+    role: Literal["user", "assistant", "tool"]
+    content: str = Field(min_length=1, max_length=32768)
+    created_at: datetime
+
+
+class AIMessageList(BaseModel):
+    messages: list[AIThreadMessage]
+    next_offset: int | None = None
+
+
+class AIThreadSuggestionData(AIChatSuggestion):
+    scope: AINodeScope
+
+
+class AIThreadSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    section_id: str
+    suggestion: AIThreadSuggestionData
+    created_at: datetime
+
+
+class AISuggestionList(BaseModel):
+    suggestions: list[AIThreadSuggestion]
+    next_offset: int | None = None
 
 
 class ReferenceCreate(BaseModel):

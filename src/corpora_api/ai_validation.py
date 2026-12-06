@@ -27,16 +27,16 @@ from corpora_api.storage_detail import download_stored_archive
 _ARCHIVE_ID = re.compile(r"^[\w][\w .-]*$", re.UNICODE)
 
 
-def validate_scope(
-    storage: Any, jobs: Any, owner: str, request: AINodeScope, validator: Any
-) -> dict[str, Any] | JSONResponse:
-    if request.corpus.startswith("job:"):
+def scope_archive(
+    storage: Any, jobs: Any, owner: str, corpus: str, validator: Any, drafts: Any
+) -> bytes:
+    if corpus.startswith("job:"):
         try:
-            UUID(request.corpus[4:])
+            UUID(corpus[4:])
         except ValueError as error:
             raise HTTPException(422, "Expected job:<UUID>") from error
         try:
-            name, data = jobs.fetch(owner, request.corpus[4:])
+            name, data = jobs.fetch(owner, corpus[4:])
         except ConversionArtifactNotFound as error:
             raise HTTPException(404, "Corpus not found") from error
         # The stored validation flag describes an earlier version of the
@@ -44,36 +44,51 @@ def validate_scope(
         verdict = validator.validate(name, data)
         if not isinstance(verdict, dict) or verdict.get("valid") is not True:
             raise HTTPException(422, "Conversion archive is invalid")
+    elif corpus.startswith("draft:"):
+        if drafts is None:
+            raise HTTPException(503, "Working draft storage is unavailable")
+        head = drafts.resolve(owner, corpus[6:])
+        data = drafts._download(head)
     else:
-        if not request.corpus.startswith("draft:") and (
-            not _ARCHIVE_ID.fullmatch(request.corpus) or request.corpus != request.corpus.strip()
-        ):
+        if not _ARCHIVE_ID.fullmatch(corpus) or corpus != corpus.strip():
             raise HTTPException(422, "Expected a flat corpus archive ID, not a path or URL")
         try:
-            data = download_stored_archive(storage, owner, request.corpus)
+            data = download_stored_archive(storage, owner, corpus)
         except StoredCorpusNotFound as error:
             raise HTTPException(404, "Corpus not found") from error
         except StorageError as error:
             raise HTTPException(503, "Corpus storage is unavailable") from error
+    return data
+
+
+def validate_scope(
+    storage: Any, jobs: Any, owner: str, request: AINodeScope, validator: Any, drafts: Any = None
+) -> dict[str, Any] | JSONResponse:
+    data = scope_archive(storage, jobs, owner, request.corpus, validator, drafts)
     return validate_archive(data, request)
+
+
+def ready_hub_access(claims: Any, corpus: str):
+    try:
+        raw_id = corpus.removeprefix("corpus:")
+        corpus_id = UUID(raw_id)
+        if raw_id != str(corpus_id):
+            raise ValueError("Noncanonical corpus ID")
+    except ValueError as error:
+        raise HTTPException(422, "Expected corpus:<UUID>") from error
+    access = read_access(claims, corpus_id)
+    if access.row.state != "ready" or access.head is None:
+        raise HTTPException(404, "Corpus not found")
+    return access
 
 
 async def validate_hub_scope(claims: Any, request: AINodeScope) -> dict[str, Any] | JSONResponse:
     """Validate an authorized current corpus from its verified private archive."""
     from corpora_api import corpus_detail_api
 
-    try:
-        raw_id = request.corpus.removeprefix("corpus:")
-        corpus_id = UUID(raw_id)
-        if raw_id != str(corpus_id):
-            raise ValueError("Noncanonical corpus ID")
-    except ValueError as error:
-        raise HTTPException(422, "Expected corpus:<UUID>") from error
     if request.corpus_revision is None:
         raise HTTPException(422, "A full corpus_revision is required")
-    access = await run_in_threadpool(read_access, claims, corpus_id)
-    if access.row.state != "ready" or access.head is None:
-        raise HTTPException(404, "Corpus not found")
+    access = await run_in_threadpool(ready_hub_access, claims, request.corpus)
     head = access.head
     if request.corpus_revision != head.commit_sha:
         return JSONResponse(

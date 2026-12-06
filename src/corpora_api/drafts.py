@@ -153,7 +153,7 @@ class DraftStore:
         self,
         owner: str,
         draft_id: str,
-        view: Literal["manifest", "index", "versions", "sections"],
+        view: Literal["manifest", "index", "versions", "sections", "node", "content"],
         **params: str | int | None,
     ) -> dict[str, Any]:
         head = self.resolve(owner, draft_id)
@@ -161,8 +161,9 @@ class DraftStore:
         try:
             data = run_corpus(archive, "draft_view", view=view, version=head.version, **params)
         except CorpusProcessError as error:
-            if view == "sections" and error.kind == "not_found":
-                raise HTTPException(status_code=404, detail="Draft section not found") from error
+            if error.kind == "not_found" and view in ("sections", "node", "content"):
+                subject = "node" if view == "node" else "section"
+                raise HTTPException(status_code=404, detail=f"Draft {subject} not found") from error
             if error.kind == "version":
                 raise HTTPException(
                     status_code=409, detail="Working draft manifest version mismatch"
@@ -183,6 +184,22 @@ class DraftStore:
             "drafts": [self._info(head) for head in heads[:limit]],
             "next_offset": offset + limit if len(heads) > limit else None,
         }
+
+    def stage(self, head: DraftHead, data: bytes) -> None:
+        url, headers = self._config()
+        try:
+            response = self.client.post(
+                f"{url}/storage/v1/object/{BUCKET}/{quote(head.object_key, safe='/')}",
+                headers={**headers, "Content-Type": "application/zip", "x-upsert": "false"},
+                content=data,
+            )
+        except httpx.HTTPError as error:
+            raise HTTPException(
+                status_code=503, detail="Working draft archive could not be staged"
+            ) from error
+        if response.status_code not in (200, 201, 400, 409):
+            raise HTTPException(status_code=503, detail="Working draft archive could not be staged")
+        self._download(head)
 
     def create(
         self, owner: str, job_id: str, jobs: Any, validator: Any
@@ -236,20 +253,7 @@ class DraftStore:
             "version": version,
         }
         head = self._head(value, owner, document_id)
-        url, headers = self._config()
-        try:
-            response = self.client.post(
-                f"{url}/storage/v1/object/{BUCKET}/{quote(head.object_key, safe='/')}",
-                headers={**headers, "Content-Type": "application/zip", "x-upsert": "false"},
-                content=data,
-            )
-        except httpx.HTTPError as error:
-            raise HTTPException(
-                status_code=503, detail="Working draft archive could not be staged"
-            ) from error
-        if response.status_code not in (200, 201, 400, 409):
-            raise HTTPException(status_code=503, detail="Working draft archive could not be staged")
-        self._download(head)
+        self.stage(head, data)
         result = self._rpc(
             "provision",
             owner,

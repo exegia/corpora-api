@@ -1,0 +1,40 @@
+name: Thread persistence
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ai-threads.yml'
+      - 'src/corpora_api/threads.py'
+      - 'src/corpora_api/thread_store.py'
+      - 'src/corpora_api/ai_validation.py'
+      - 'supabase/migrations/*owned_ai_threads.sql'
+      - 'tests/api/test_draft_registry_supabase.py'
+
+permissions:
+  contents: read
+
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - name: Install Supabase CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir -p supabase-bin
+          curl -fsSLo supabase.tgz https://github.com/supabase/cli/releases/download/v3.1.0/supabase_3.1.0_linux_amd64.tar.gz
+          echo 'dbe9fd66771337fc198727da86b9d3551302f87a7091cd8781be2a4cd0c8ac4d  supabase.tgz' | sha256sum --check
+          tar -xzf supabase.tgz -C supabase-bin
+          echo "$RUNNER_TEMP/supabase-bin" >> "$GITHUB_PATH"
+      - name: Verify owner, retry, restart and sign-out on a fresh database
+        env:
+          CORPORA_TEST_DRAFT_REGISTRY: '1'
+          CORPORA_TEST_DRAFT_REGISTRY_WORKDIR: ${{ runner.temp }}/thread-db
+        run: |
+          mkdir -p "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR"
+          supabase init --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR"
+          uv run --locked python scripts/prepare_fresh_supabase.py --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR" --native
+          supabase start --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR" > /dev/null
+          uv run --locked --with 'psycopg[binary]==3.3.9' python scripts/initialize_fresh_supabase.py --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR"
+          uv run --locked --with 'psycopg[binary]==3.3.9' python -m pytest -q tests/api/test_draft_registry_supabase.py
