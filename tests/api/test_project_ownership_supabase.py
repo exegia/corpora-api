@@ -5,12 +5,12 @@ import importlib
 import json
 import os
 import time
-from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
 
 import httpx
 import pytest
+from db_migrations import db_migration
 from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.skipif(
@@ -26,7 +26,6 @@ def test_project_owner_is_authenticated_and_cannot_be_forged(with_restrictive_po
     assert urlparse(url).hostname in {"localhost", "127.0.0.1", "::1"}
     assert urlparse(dsn).hostname in {"localhost", "127.0.0.1", "::1"}
     anon, service = os.environ["ANON_KEY"], os.environ["SERVICE_ROLE_KEY"]
-    migrations = Path(__file__).resolve().parents[2] / "supabase/migrations"
     users = []
     emails = []
     with psycopg.connect(dsn, autocommit=True) as db, httpx.Client(timeout=15) as client:
@@ -71,12 +70,12 @@ def test_project_owner_is_authenticated_and_cannot_be_forged(with_restrictive_po
                     "CREATE POLICY projects_ai_private ON public.projects AS RESTRICTIVE "
                     "FOR ALL TO public USING (true) WITH CHECK (true)"
                 )
-            db.execute(next(migrations.glob("*_restricted_session_guard.sql")).read_text())
+            db.execute(db_migration("*_restricted_session_guard.sql").read_text())
             db.execute(
                 "CREATE TABLE corpora_session_guard.superadmins(user_id uuid PRIMARY KEY "
                 "REFERENCES auth.users(id))"
             )
-            migration = next(migrations.glob("*_project_ownership_guard.sql")).read_text()
+            migration = db_migration("*_project_ownership_guard.sql").read_text()
             db.execute(
                 "CREATE POLICY unexpected_permissive ON public.projects "
                 "FOR SELECT TO anon USING (true)"
@@ -91,7 +90,7 @@ def test_project_owner_is_authenticated_and_cannot_be_forged(with_restrictive_po
             db.execute("ROLLBACK")
             db.execute("UPDATE public.projects SET owner_id=NULL WHERE id=%s", (unassigned,))
             db.execute(migration)
-            db.execute(next(migrations.glob("*_project_membership.sql")).read_text())
+            db.execute(db_migration("*_project_membership.sql").read_text())
             for table in ("corpora", "project_corpora", "project_references", "project_licences"):
                 project_column = (
                     ",project_id uuid REFERENCES public.projects(id) ON DELETE CASCADE"
@@ -126,7 +125,7 @@ def test_project_owner_is_authenticated_and_cannot_be_forged(with_restrictive_po
                             f'CREATE POLICY "anon {action} plicences" '
                             f"ON public.{table} {expression}"
                         )
-            associations = next(migrations.glob("*_protect_project_associations.sql")).read_text()
+            associations = db_migration("*_protect_project_associations.sql").read_text()
             db.execute(
                 "CREATE POLICY unexpected_permissive ON public.project_corpora "
                 "FOR SELECT TO anon USING (true)"

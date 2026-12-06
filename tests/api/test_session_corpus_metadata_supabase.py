@@ -7,12 +7,12 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from db_migrations import db_migration
 from fastapi import HTTPException
 
 from corpora_api.auth import verify_user_token
@@ -58,12 +58,8 @@ def test_metadata_update_is_bound_to_real_session_and_transaction(monkeypatch):
         "HF_CORPUS_ORGANIZATION": "fixture-org",
     }.items():
         monkeypatch.setenv(name, value)
-    migration = (
-        Path(__file__).resolve().parents[2]
-        / "supabase/migrations/20261116043420_corpus_metadata_registry.sql"
-    ).read_text()
-    migrations = Path(__file__).resolve().parents[2] / "supabase/migrations"
-    guard = next(migrations.glob("*_restricted_session_guard.sql")).read_text()
+    migration = db_migration("20261116043420_corpus_metadata_registry.sql").read_text()
+    guard = db_migration("*_restricted_session_guard.sql").read_text()
     users, credentials = [], []
     with (
         psycopg.connect(dsn, autocommit=True) as db,
@@ -87,11 +83,7 @@ def test_metadata_update_is_bound_to_real_session_and_transaction(monkeypatch):
                     (column, privilege),
                 ).fetchone()[0]
             db.execute(migration)
-            version_migration = next(
-                (Path(__file__).resolve().parents[2] / "supabase/migrations").glob(
-                    "*_corpus_content_versions.sql"
-                )
-            )
+            version_migration = db_migration("*_corpus_content_versions.sql")
             db.execute(version_migration.read_text())
             for table, column, privilege in (
                 ("corpora_corpus_provision_ops", "id", "INSERT"),
@@ -129,8 +121,8 @@ def test_metadata_update_is_bound_to_real_session_and_transaction(monkeypatch):
             )
             db.execute("GRANT UPDATE (state) ON public.corpora_corpus_metadata TO service_role")
             db.execute(guard)
-            db.execute(next(migrations.glob("*_restricted_provision_admission.sql")).read_text())
-            db.execute(next(migrations.glob("*_restricted_provision_outcomes.sql")).read_text())
+            db.execute(db_migration("*_restricted_provision_admission.sql").read_text())
+            db.execute(db_migration("*_restricted_provision_outcomes.sql").read_text())
             db.execute("NOTIFY pgrst, 'reload schema'")
             for _ in range(3):
                 email, password = f"{uuid4()}@example.org", str(uuid4())

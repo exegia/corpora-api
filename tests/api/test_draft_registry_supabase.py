@@ -23,6 +23,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from cfabric import Fabric as ContextFabric
+from db_migrations import db_migration
 from fastapi.testclient import TestClient
 from tf.fabric import Fabric
 
@@ -457,10 +458,7 @@ def test_draft_lifecycle_is_durable_owner_bound_and_hidden(monkeypatch, tmp_path
 
             # The registry fails closed: it refuses to replay over itself and
             # reports no capability while the archive bucket is not private.
-            migration = (
-                Path(__file__).resolve().parents[2]
-                / "supabase/migrations/20261120090000_working_draft_registry.sql"
-            ).read_text()
+            migration = db_migration("20261120090000_working_draft_registry.sql").read_text()
             with pytest.raises(
                 psycopg.errors.RaiseException, match="WORKING_DRAFT_REGISTRY_ALREADY_PRESENT"
             ):

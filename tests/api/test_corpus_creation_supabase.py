@@ -9,12 +9,12 @@ import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from db_migrations import db_migration
 from fastapi.testclient import TestClient
 from test_browser_selection import HTML
 from test_browser_selection import case as browser_case
@@ -55,7 +55,6 @@ def test_creation_sessions_retries_and_privileges(monkeypatch, tmp_path):
         "CORPORA_CORPUS_CREATION_ENABLED": "1",
     }.items():
         monkeypatch.setenv(key, value)
-    migrations = Path(__file__).resolve().parents[2] / "supabase/migrations"
     users = []
     entered, release = threading.Event(), threading.Event()
     calls = []
@@ -120,7 +119,7 @@ def test_creation_sessions_retries_and_privileges(monkeypatch, tmp_path):
                 "corpus_reader_sharing",
                 "uncertain_import_recovery",
             ):
-                db.execute(next(migrations.glob("*_" + suffix + ".sql")).read_text())
+                db.execute(db_migration("*_" + suffix + ".sql").read_text())
             for _ in range(3):
                 response = auth.post(
                     url + "/auth/v1/signup",
@@ -1511,7 +1510,6 @@ def _exercise_project_linking_permissions(
 
     from corpora_api.project_link_models import LinkSave, draft_reference
 
-    migrations = Path(__file__).resolve().parents[2] / "supabase/migrations"
     assert db.execute("SELECT to_regclass('public.projects') IS NULL").fetchone()[0]
     assert db.execute("SELECT to_regclass('public.corpora_project_members') IS NULL").fetchone()[0]
     project, reference = str(uuid4()), str(uuid4())
@@ -1523,16 +1521,16 @@ def _exercise_project_linking_permissions(
         db.execute(
             "INSERT INTO public.corpora_project_members VALUES (%s,%s)", (project, member["sub"])
         )
-        db.execute(next(migrations.glob("*_project_linking_ledger.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_resolution.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_retrieval.sql")).read_text())
-        db.execute(next(migrations.glob("*_browser_selection_admission.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_export.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_import_preview.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_import.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_publication.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_citation_discoveries.sql")).read_text())
-        db.execute(next(migrations.glob("*_managed_project_corpora.sql")).read_text())
+        db.execute(db_migration("*_project_linking_ledger.sql").read_text())
+        db.execute(db_migration("*_project_link_resolution.sql").read_text())
+        db.execute(db_migration("*_project_link_retrieval.sql").read_text())
+        db.execute(db_migration("*_browser_selection_admission.sql").read_text())
+        db.execute(db_migration("*_project_link_export.sql").read_text())
+        db.execute(db_migration("*_project_link_import_preview.sql").read_text())
+        db.execute(db_migration("*_project_link_import.sql").read_text())
+        db.execute(db_migration("*_project_link_publication.sql").read_text())
+        db.execute(db_migration("*_project_citation_discoveries.sql").read_text())
+        db.execute(db_migration("*_managed_project_corpora.sql").read_text())
         for role in ("anon", "authenticated"):
             assert not db.execute(
                 "SELECT has_function_privilege(%s,%s,'EXECUTE')",

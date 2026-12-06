@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from db_migrations import db_migration
 
 from corpora_api.corpus_metadata import CorpusMetadataConflict
 from corpora_api.corpus_provision_observation import CorpusProvisionObservationLookup
@@ -22,7 +23,6 @@ def test_observation_loads_only_matching_unfinished_claim(monkeypatch):
     psycopg = pytest.importorskip("psycopg")
     monkeypatch.setenv("HF_CORPUS_ORGANIZATION", "fixture")
     binaries = Path(os.environ["CORPORA_TEST_POSTGRES_BIN"])
-    migrations = Path(__file__).resolve().parents[2] / "supabase/migrations"
     with tempfile.TemporaryDirectory(prefix="corpus-observation-", dir="/tmp") as tmp:
         cluster = Path(tmp) / "data"
         init = [str(binaries / "initdb"), "-D", str(cluster), "-U", "postgres", "-A", "trust"]
@@ -51,7 +51,7 @@ def test_observation_loads_only_matching_unfinished_claim(monkeypatch):
                 db.execute("CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY)")
                 db.execute("INSERT INTO auth.users VALUES (%s)", (owner,))
                 for suffix in ("corpus_metadata_registry", "corpus_content_versions"):
-                    db.execute(next(migrations.glob(f"*_{suffix}.sql")).read_text())
+                    db.execute(db_migration(f"*_{suffix}.sql").read_text())
                 repo = f"fixture/corpus-{corpus}"
                 db.execute(
                     "INSERT INTO public.corpora_corpus_metadata "

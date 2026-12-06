@@ -384,7 +384,7 @@ checks that its Supabase session remains active using `SUPABASE_INGEST_API_KEY`;
 an unavailable session check fails closed. A request admitted before sign-out may
 finish afterwards. These routes require the server-only
 `corpora_ai_storage` RPC and `public.corpus_ai_drafts` registry from
-`supabase/migrations/20261120090000_working_draft_registry.sql`, and a private
+the database migration `20261120090000_working_draft_registry.sql`, and a private
 `corpus-ai-drafts` Storage bucket. Each draft records its owner, source
 conversion job and source digest; another caller's draft and an unknown draft
 return the same 404. Archives are staged under immutable
@@ -496,7 +496,7 @@ retire temporary accounts/sessions, and remove only run-specific credential file
 Keep sanitized evidence and report incomplete cleanup. Preserve production audit
 history and permanent server configuration. See [QA testing](https://docs.exegia.co/core/qa-testing).
 
-For a new disposable Supabase development database, see the [fresh bootstrap guide](supabase/bootstrap/README.md).
+For a new disposable Supabase development database, see the [fresh bootstrap guide](https://github.com/exegia/corpora-db/blob/dev/supabase/bootstrap/README.md).
 
 ## Private Doc4CF reports
 
@@ -513,3 +513,5 @@ safely. Reusing a key with different input returns 409. New messages require a c
 section scope. Chat continues to return 501. Apply the owned-thread migration before
 deploying these routes. The thread lifecycle CI job exercises all seven operations on
 a disposable Supabase instance.
+
+Database migrations and fresh-install tooling live in [corpora-db](https://github.com/exegia/corpora-db). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI uses read-only GitHub App access to that repository on same-repository PRs.

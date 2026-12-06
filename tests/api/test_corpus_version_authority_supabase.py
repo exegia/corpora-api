@@ -1,12 +1,12 @@
 """Opt-in database constraints for the unwired corpus content registry."""
 
 import os
-from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from db_migrations import db_migration
 
 from corpora_api.corpus_metadata import CorpusMetadataConflict
 from corpora_api.corpus_provision_uncertainty import CorpusProvisionUncertaintyRecorder
@@ -21,10 +21,8 @@ def test_content_version_constraints_and_privileges():
     url, dsn = os.environ["API_URL"].rstrip("/"), os.environ["DB_URL"]
     assert urlparse(url).hostname in {"localhost", "127.0.0.1", "::1"}
     assert urlparse(dsn).hostname in {"localhost", "127.0.0.1", "::1"}
-    root = Path(__file__).resolve().parents[2]
-    migrations = root / "supabase/migrations"
-    metadata = next(migrations.glob("*_corpus_metadata_registry.sql"))
-    versions = next(migrations.glob("*_corpus_content_versions.sql"))
+    metadata = db_migration("*_corpus_metadata_registry.sql")
+    versions = db_migration("*_corpus_content_versions.sql")
     anon, service = os.environ["ANON_KEY"], os.environ["SERVICE_ROLE_KEY"]
     user = None
     with httpx.Client(timeout=15) as client, psycopg.connect(dsn, autocommit=True) as db:
@@ -45,8 +43,8 @@ def test_content_version_constraints_and_privileges():
         try:
             db.execute(metadata.read_text())
             db.execute(versions.read_text())
-            db.execute(next(migrations.glob("*_restricted_session_guard.sql")).read_text())
-            db.execute(next(migrations.glob("*_restricted_provision_outcomes.sql")).read_text())
+            db.execute(db_migration("*_restricted_session_guard.sql").read_text())
+            db.execute(db_migration("*_restricted_provision_outcomes.sql").read_text())
             signup = client.post(
                 url + "/auth/v1/signup",
                 headers={"apikey": anon},

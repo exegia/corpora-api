@@ -2,12 +2,12 @@
 
 import os
 import time
-from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
 
 import httpx
 import pytest
+from db_migrations import db_migration
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("CORPORA_TEST_LOCAL_SUPABASE"), reason="requires disposable local Supabase"
@@ -20,7 +20,6 @@ def test_document_and_bucket_access_are_owner_scoped():
     assert urlparse(url).hostname in {"localhost", "127.0.0.1", "::1"}
     assert urlparse(dsn).hostname in {"localhost", "127.0.0.1", "::1"}
     anon, service = os.environ["ANON_KEY"], os.environ["SERVICE_ROLE_KEY"]
-    migrations = Path(__file__).resolve().parents[2] / "supabase/migrations"
     service_headers = {"apikey": service, "Authorization": "Bearer " + service}
     users = []
     bucket_created = False
@@ -62,12 +61,12 @@ def test_document_and_bucket_access_are_owner_scoped():
                     f'CREATE POLICY "{role} full access (temporary)" ON public.projects '
                     f"FOR ALL TO {role} USING (true) WITH CHECK (true)"
                 )
-            db.execute(next(migrations.glob("*_restricted_session_guard.sql")).read_text())
+            db.execute(db_migration("*_restricted_session_guard.sql").read_text())
             db.execute(
                 "CREATE TABLE corpora_session_guard.superadmins(user_id uuid PRIMARY KEY "
                 "REFERENCES auth.users(id))"
             )
-            db.execute(next(migrations.glob("*_project_ownership_guard.sql")).read_text())
+            db.execute(db_migration("*_project_ownership_guard.sql").read_text())
             db.execute(
                 "CREATE TABLE public.corpus_documents(id uuid PRIMARY KEY "
                 "DEFAULT gen_random_uuid(),name text NOT NULL,path text NOT NULL)"
@@ -208,11 +207,9 @@ def test_document_and_bucket_access_are_owner_scoped():
                 (unowned,),
             )
             db.execute("INSERT INTO public.licences VALUES ('test-catalogue','Test')")
-            db.execute(next(migrations.glob("*_secure_corpus_documents.sql")).read_text())
-            db.execute(next(migrations.glob("*_deny_revoked_storage_reads.sql")).read_text())
-            organization_migration = next(
-                migrations.glob("*_protect_organization_writes.sql")
-            ).read_text()
+            db.execute(db_migration("*_secure_corpus_documents.sql").read_text())
+            db.execute(db_migration("*_deny_revoked_storage_reads.sql").read_text())
+            organization_migration = db_migration("*_protect_organization_writes.sql").read_text()
             db.execute(
                 "CREATE POLICY test_unexpected_orgs ON public.organizations FOR SELECT USING (true)"
             )
@@ -366,7 +363,7 @@ def test_document_and_bucket_access_are_owner_scoped():
             # Cached direct downloads do not recheck revoked sessions. Prevent
             # direct reads and URL signing while retaining owner uploads/deletes.
             with db.transaction():
-                db.execute(next(migrations.glob("*_restrict_legacy_bucket_reads.sql")).read_text())
+                db.execute(db_migration("*_restrict_legacy_bucket_reads.sql").read_text())
             assert client.get(object_url(paths[1]), headers=headers(owner)).status_code != 200
             assert client.get(object_url(paths[1]), headers=headers(admin)).status_code != 200
             assert client.get(object_url(paths[1]), headers=service_headers).content == b"updated"
