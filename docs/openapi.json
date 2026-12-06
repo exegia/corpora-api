@@ -7,6 +7,7 @@
           "confirmation_token": {
             "anyOf": [
               {
+                "maxLength": 128,
                 "type": "string"
               },
               {
@@ -63,6 +64,24 @@
           "change"
         ],
         "title": "AIApplyResponse",
+        "type": "object"
+      },
+      "AIArchiveReference": {
+        "properties": {
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "source_node": {
+            "title": "Source Node",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "feature",
+          "source_node"
+        ],
+        "title": "AIArchiveReference",
         "type": "object"
       },
       "AIChangeEntry": {
@@ -628,6 +647,62 @@
         "title": "AIChatUnitRange",
         "type": "object"
       },
+      "AIConfirmationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "apply",
+              "undo"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "confirmed": {
+            "const": true,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "preview_id": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "target_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "target_id",
+          "confirmed",
+          "preview_id"
+        ],
+        "title": "AIConfirmationRequest",
+        "type": "object"
+      },
+      "AIConfirmationResponse": {
+        "properties": {
+          "confirmation_token": {
+            "title": "Confirmation Token",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmation_token",
+          "expires_at"
+        ],
+        "title": "AIConfirmationResponse",
+        "type": "object"
+      },
       "AIFinding": {
         "properties": {
           "consequence": {
@@ -835,6 +910,124 @@
           "version"
         ],
         "title": "AINodeScope",
+        "type": "object"
+      },
+      "AIPreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "apply",
+              "undo"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "target_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "target_id"
+        ],
+        "title": "AIPreviewRequest",
+        "type": "object"
+      },
+      "AIPreviewResponse": {
+        "properties": {
+          "action": {
+            "enum": [
+              "apply",
+              "undo"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "affected_documents": {
+            "title": "Affected Documents",
+            "type": "integer"
+          },
+          "affected_nodes": {
+            "title": "Affected Nodes",
+            "type": "integer"
+          },
+          "archive_reference_count": {
+            "title": "Archive Reference Count",
+            "type": "integer"
+          },
+          "archive_references": {
+            "items": {
+              "$ref": "#/components/schemas/AIArchiveReference"
+            },
+            "title": "Archive References",
+            "type": "array"
+          },
+          "corpus": {
+            "title": "Corpus",
+            "type": "string"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/components/schemas/AIChatDiffRow"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "node_type": {
+            "title": "Node Type",
+            "type": "string"
+          },
+          "preview_id": {
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "sample_text": {
+            "title": "Sample Text",
+            "type": "string"
+          },
+          "suggestion_id": {
+            "title": "Suggestion Id",
+            "type": "string"
+          },
+          "target_node": {
+            "title": "Target Node",
+            "type": "integer"
+          },
+          "thread_revision": {
+            "title": "Thread Revision",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "suggestion_id",
+          "corpus",
+          "revision",
+          "version",
+          "thread_revision",
+          "target_node",
+          "diff",
+          "affected_nodes",
+          "affected_documents",
+          "node_type",
+          "sample_text",
+          "archive_reference_count",
+          "archive_references",
+          "preview_id"
+        ],
+        "title": "AIPreviewResponse",
         "type": "object"
       },
       "AIProvider": {
@@ -1172,6 +1365,36 @@
           "content_hash"
         ],
         "title": "AIThreadSuggestionData",
+        "type": "object"
+      },
+      "AIUndoResponse": {
+        "properties": {
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "revert": {
+            "$ref": "#/components/schemas/AIChangeEntry"
+          },
+          "reverted_change_id": {
+            "title": "Reverted Change Id",
+            "type": "string"
+          },
+          "reverts": {
+            "items": {
+              "$ref": "#/components/schemas/AIChangeEntry"
+            },
+            "title": "Reverts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reverted_change_id",
+          "revert",
+          "reverts",
+          "operation_id"
+        ],
+        "title": "AIUndoResponse",
         "type": "object"
       },
       "AIUnitRange": {
@@ -6079,6 +6302,73 @@
         ]
       }
     },
+    "/v1/ai/changes/{change_id}/undo": {
+      "post": {
+        "operationId": "undo_ai_change_v1_ai_changes__change_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AIApplyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIUndoResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Undo Ai Change",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/v1/ai/chat": {
       "post": {
         "description": "Describe the legacy streaming contract without starting a model request.",
@@ -6237,6 +6527,104 @@
           }
         ],
         "summary": "Ai Chat",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/confirmations": {
+      "post": {
+        "operationId": "confirm_ai_change_v1_ai_confirmations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIConfirmationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIConfirmationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Confirm Ai Change",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/confirmations/preview": {
+      "post": {
+        "operationId": "preview_ai_change_v1_ai_confirmations_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Preview Ai Change",
         "tags": [
           "ai"
         ]
@@ -7414,6 +7802,49 @@
           }
         ],
         "summary": "Apply Ai Suggestion",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/suggestions/{suggestion_id}/reject": {
+      "post": {
+        "operationId": "reject_ai_suggestion_v1_ai_suggestions__suggestion_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Reject Ai Suggestion",
         "tags": [
           "ai"
         ]

@@ -99,8 +99,12 @@ from corpora_api.models import (
     AIChatErrorInfo,
     AIChatEvent,
     AIChatRequest,
+    AIConfirmationRequest,
+    AIConfirmationResponse,
     AIMessageCreate,
     AIMessageList,
+    AIPreviewRequest,
+    AIPreviewResponse,
     AIProvider,
     AIProvidersResponse,
     AIScopeRequest,
@@ -109,6 +113,7 @@ from corpora_api.models import (
     AIThreadCreate,
     AIThreadList,
     AIThreadMessage,
+    AIUndoResponse,
     AIValidationResponse,
     CorpusContentResponse,
     CorpusIndexResponse,
@@ -182,8 +187,8 @@ USER_AUTH_PATHS = frozenset({"/v1/auth/me", "/v1/validate", "/v1/storage"})
 
 
 def _curation_path(path: str) -> bool:
-    return path in {"/v1/ai/threads", "/v1/ai/changes"} or path.startswith(
-        ("/v1/ai/threads/", "/v1/ai/suggestions/")
+    return path in {"/v1/ai/threads", "/v1/ai/changes", "/v1/ai/confirmations"} or path.startswith(
+        ("/v1/ai/threads/", "/v1/ai/suggestions/", "/v1/ai/changes/", "/v1/ai/confirmations/")
     )
 
 
@@ -1426,13 +1431,54 @@ async def list_ai_suggestions(
     return await run_in_threadpool(service.suggestions, user_id, thread_id, limit, offset)
 
 
+@app.post("/v1/ai/suggestions/{suggestion_id}/reject", tags=["ai"], status_code=204)
+async def reject_ai_suggestion(
+    suggestion_id: str,
+    service: Annotated[ThreadService, Depends(_thread_service)],
+    user_id: Annotated[str, Depends(_thread_owner)],
+) -> Response:
+    await service.reject(user_id, suggestion_id)
+    return Response(status_code=204)
+
+
 @app.post("/v1/ai/suggestions/{suggestion_id}/apply", tags=["ai"], response_model=AIApplyResponse)
 def apply_ai_suggestion(
     suggestion_id: str,
     body: AIApplyRequest,
     user_id: Annotated[str, Depends(_thread_owner)],
 ) -> Any:
-    return SuggestionService(draft_store, thread_store).apply(user_id, suggestion_id)
+    return SuggestionService(draft_store, thread_store).apply(
+        user_id, suggestion_id, body.confirmation_token
+    )
+
+
+@app.post("/v1/ai/changes/{change_id}/undo", tags=["ai"], response_model=AIUndoResponse)
+def undo_ai_change(
+    change_id: str,
+    user_id: Annotated[str, Depends(_thread_owner)],
+    body: AIApplyRequest | None = None,
+) -> Any:
+    return SuggestionService(draft_store, thread_store).undo(
+        user_id, change_id, body.confirmation_token if body else None
+    )
+
+
+@app.post("/v1/ai/confirmations/preview", tags=["ai"], response_model=AIPreviewResponse)
+def preview_ai_change(
+    body: AIPreviewRequest, user_id: Annotated[str, Depends(_thread_owner)]
+) -> Any:
+    return SuggestionService(draft_store, thread_store).preview(
+        user_id, body.target_id, body.action == "undo"
+    )
+
+
+@app.post("/v1/ai/confirmations", tags=["ai"], response_model=AIConfirmationResponse)
+def confirm_ai_change(
+    body: AIConfirmationRequest, user_id: Annotated[str, Depends(_thread_owner)]
+) -> Any:
+    return SuggestionService(draft_store, thread_store).confirm(
+        user_id, body.target_id, body.action == "undo", body.preview_id
+    )
 
 
 @app.get("/v1/ai/changes", tags=["ai"], response_model=AIChangeLog)

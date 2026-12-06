@@ -6,6 +6,7 @@ import re
 import tempfile
 import zipfile
 from collections import Counter
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -39,8 +40,7 @@ def _selection(api, selection: AINodeScope, version: str):
     return scope_nodes(api, NodeScope(**raw))
 
 
-def _changes(root: Path, proposal: AIThreadSuggestionData, section: AINodeScope, version: str):
-    api = _load_api(root)
+def _changes(api, root: Path, proposal: AIThreadSuggestionData, section: AINodeScope, version: str):
     tf_root = _tf_root(root)
     if api is None or tf_root is None or proposal.kind in ("text", "boundary"):
         raise ValueError("Suggestion cannot be applied to node features")
@@ -114,6 +114,48 @@ def _update_toc(toc: dict, infos: list[zipfile.ZipInfo], version: str) -> dict:
     return toc
 
 
+@contextmanager
+def _checked_archive(data: bytes, suggestion: dict, section: dict, version: str):
+    inventory_corpus_archive(data)
+    proposal = AIThreadSuggestionData.model_validate(suggestion)
+    manifest = read_archive(data, "manifest")
+    if str(manifest.get("version")) != version or proposal.base_version.removeprefix(
+        "v"
+    ) != version.removeprefix("v"):
+        raise StaleScope("Draft version changed", version)
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(io.BytesIO(data)) as source:
+        root = Path(tmp)
+        _extract(source, _members(source), root)
+        api = _load_api(root)
+        changes = _changes(api, root, proposal, AINodeScope.model_validate(section), version)
+        yield api, proposal, manifest, changes
+
+
+def preview_archive(data: bytes, *, suggestion: dict, section: dict, version: str):
+    with _checked_archive(data, suggestion, section, version) as (api, proposal, _, _changeset):
+        node = proposal.target_node
+        references = []
+        count = 0
+        for name in sorted(set(api.Eall()) - {"oslots"}):
+            sources = api.Es(name).t(node)
+            count += len(sources)
+            for source in sources[: max(0, 20 - len(references))]:
+                references.append(
+                    {
+                        "feature": name,
+                        "source_node": int(source[0] if isinstance(source, tuple) else source),
+                    }
+                )
+        return {
+            "affected_nodes": 1,
+            "affected_documents": 1,
+            "node_type": api.F.otype.v(node),
+            "sample_text": api.T.text(node)[:256],
+            "archive_reference_count": count,
+            "archive_references": references,
+        }
+
+
 def apply_archive(
     data: bytes,
     *,
@@ -125,18 +167,8 @@ def apply_archive(
     operation_id: str,
     owner: str,
 ) -> dict[str, str]:
-    inventory_corpus_archive(data)
-    proposal = AIThreadSuggestionData.model_validate(suggestion)
-    manifest = read_archive(data, "manifest")
-    if str(manifest.get("version")) != version or proposal.base_version.removeprefix(
-        "v"
-    ) != version.removeprefix("v"):
-        raise StaleScope("Draft version changed", version)
-    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(io.BytesIO(data)) as source:
-        root = Path(tmp)
-        _extract(source, _members(source), root)
-        changes = _changes(root, proposal, AINodeScope.model_validate(section), version)
-    edited = edit_archive(data, node=proposal.target_node, features=changes)
+    with _checked_archive(data, suggestion, section, version) as (_, proposal, manifest, changes):
+        edited = edit_archive(data, node=proposal.target_node, features=changes)
     prefix, component = version.removeprefix("v").rsplit(".", 1)
     next_version = f"v{prefix}.{int(component) + 1}"
     output = io.BytesIO()
@@ -176,7 +208,9 @@ def apply_archive(
                 id=next_version,
                 label=next_version,
                 current=True,
-                title="AI feature correction",
+                title="Undo AI feature correction"
+                if proposal.id.startswith("undo:")
+                else "AI feature correction",
                 at=datetime.now(UTC).isoformat(),
                 author={"sub": owner},
                 approved_by={"sub": owner},
@@ -190,6 +224,11 @@ def apply_archive(
                     applied_by=owner,
                     resp=["#corpora-ai", "#" + owner],
                     base_revision=previous_revision,
+                    **(
+                        {"reverts_operation_id": proposal.id[5:]}
+                        if proposal.id.startswith("undo:")
+                        else {}
+                    ),
                 ),
             )
         )
