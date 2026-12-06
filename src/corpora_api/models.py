@@ -64,9 +64,6 @@ class ValidationResponse(BaseModel):
     stats: dict[str, int] | None
     reasons: list[str]
     checks: dict[str, bool | None]
-    source_verified: bool | None = Field(
-        default=None, description="CTEI source fidelity is outside archive validation."
-    )
 
 
 class StoredCorpusResponse(BaseModel):
@@ -462,7 +459,7 @@ class StoragePublishRequest(BaseModel):
     filename: str | None = Field(
         default=None,
         max_length=255,
-        description="Optional flat .corpus or .cusx name for the published archive.",
+        description="Optional flat .corpus name for the published archive.",
     )
 
     @model_validator(mode="after")
@@ -476,9 +473,9 @@ class StoragePublishRequest(BaseModel):
             or "/" in self.filename
             or "\\" in self.filename
             or any(ord(char) < 32 for char in self.filename)
-            or not self.filename.endswith((".corpus", ".cusx"))
+            or not self.filename.endswith(".corpus")
         ):
-            raise ValueError("Provide a plain .corpus or .cusx filename")
+            raise ValueError("Provide a plain .corpus filename")
         return self
 
 

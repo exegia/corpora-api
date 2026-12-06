@@ -397,53 +397,62 @@ def test_import_records_unverified_source_claims_and_requires_valid_receipts(mon
     assert client.post(path, headers=headers, json=payload).status_code == 503
 
 
-def test_cusx_reference_retrieval_and_resolution_dispatch(monkeypatch):
-    from test_project_cusx_verify import case
-
+def test_retired_project_format_is_readable_in_history_only(monkeypatch):
     from corpora_api.project_link_models import LinkSave, draft_reference
 
-    _, endpoint, _ = case()
-    project, actor, ref = uuid4(), uuid4(), uuid4()
+    body, actor = sample()
+    project, discovery = uuid4(), uuid4()
     claims = {"sub": str(actor), "session_id": str(uuid4()), "exp": int(time.time()) + 3600}
     monkeypatch.setattr(app_module, "verify_user_token", lambda _: claims)
-    body = {"reference_id": str(ref), "source": endpoint, "target": endpoint, "reason": "source"}
     reference = draft_reference(LinkSave.model_validate(body), actor).model_dump(mode="json")
+    target = dict(
+        body["target"],
+        document_id="sources/book.CUSX",
+        locators=[
+            {"kind": "text", "stream_id": "cusx-itertext/v1", "start": 0, "end": 1, "exact": "x"}
+        ],
+    )
+    reference["target"] = target
+    body["target"] = target
     revision = {
-        "version": 1,
         "actor_id": str(actor),
         "recorded_at": "2026-01-01T00:00:00Z",
+        "version": 1,
         "reason": "source",
         "action": "edit",
         "reference": reference,
     }
+    evidence = {"id": str(discovery), "source": target, "quote": "x", "cited_name": "Book"}
+    evidence_revision = {key: value for key, value in revision.items() if key != "reference"}
+    evidence_revision.update(action="register", evidence=evidence)
 
     def rpc(_self, name, _params):
         if name in ("corpora_current_project_link", "corpora_read_current_project_link"):
             return {"status": "ok", "revision": revision}
-        assert name == "corpora_decide_project_link"
-        return {"status": "ok", "version": 2}
-
-    verified, retrieved = [], []
-
-    async def verify(actual, selected):
-        assert actual == claims and selected.document_id == "sources/book.cusx"
-        verified.append(selected)
-
-    async def retrieve(actual, selected, kind):
-        assert actual == claims and selected.document_id == "sources/book.cusx" and kind == "cusx"
-        retrieved.append(selected)
-        return "Selected words"
+        if name == "corpora_project_link_history":
+            return {"status": "ok", "revisions": [revision]}
+        if name == "corpora_project_discovery_history":
+            return {"status": "ok", "revisions": [evidence_revision]}
+        pytest.fail(f"Unexpected RPC {name}")
 
     monkeypatch.setattr(links.CreationRPC, "call", rpc)
-    monkeypatch.setattr(links, "verify_cusx", verify)
-    monkeypatch.setattr(links, "retrieve_document", retrieve)
-    client = TestClient(app_module.app)
-    headers = {"Authorization": "Bearer valid"}
-    path = f"/v1/projects/{project}/references/{ref}"
-    result = client.post(path + "/retrieve", headers=headers, json={"side": "source"})
-    assert result.status_code == 200 and result.json()["fragments"] == ["Selected words"]
-    resolved = client.post(
-        path + "/resolve", headers=headers, json={"expected_version": 1, "reason": "verified"}
+    client = TestClient(app_module.app, headers={"Authorization": "Bearer valid"})
+    project_path = f"/v1/projects/{project}"
+    path = project_path + "/references"
+    existing = path + "/" + body["reference_id"]
+    assert client.post(path, json=body).status_code == 422
+    assert (
+        client.post(
+            path + "/import-preview", json={"project_id": str(project), "revisions": [revision]}
+        ).status_code
+        == 422
     )
-    assert resolved.status_code == 200
-    assert len(retrieved) == 1 and len(verified) == 2
+    assert client.post(existing + "/retrieve", json={"side": "target"}).status_code == 422
+    decision = {"expected_version": 1, "reason": "review"}
+    for action in ("approve", "publish"):
+        assert client.post(existing + "/" + action, json=decision).status_code == 422
+    assert client.get(existing + "/history").status_code == 200
+    discoveries = project_path + "/discoveries"
+    assert client.post(discoveries, json={**evidence, "reason": "review"}).status_code == 422
+    assert client.get(f"{discoveries}/{discovery}").status_code == 200
+    assert client.post(f"{discoveries}/{discovery}/accept", json=decision).status_code == 422

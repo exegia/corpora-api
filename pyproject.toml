@@ -43,5 +43,5 @@ line-length = 100
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.uv.sources]
-corpora-corpus-validate = { git = "https://github.com/exegia/corpora-core.git", subdirectory = "packages/corpus-validate", rev = "fbecd324389fbcd36b8434844cea3c5cf2ef8724" }
-corpora-schema-types = { git = "https://github.com/exegia/corpora-core.git", subdirectory = "generated/python", rev = "0d9678925fcef76ba8ff18111fcc3d066cb2fa0c" }
+corpora-corpus-validate = { git = "https://github.com/exegia/corpora-core.git", subdirectory = "packages/corpus-validate", rev = "180bda7c9a32b5898b77c966a1dd30f9a157d182" }
+corpora-schema-types = { git = "https://github.com/exegia/corpora-core.git", subdirectory = "generated/python", rev = "180bda7c9a32b5898b77c966a1dd30f9a157d182" }

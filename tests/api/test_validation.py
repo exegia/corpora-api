@@ -76,7 +76,6 @@ def test_valid_and_invalid_supported_uploads_keep_legacy_verdict_shape(
         "stats": {"max_slot": 2},
         "reasons": [],
         "checks": {"text_fabric_load": True},
-        "source_verified": None,
     }
     assert invalid.status_code == 200
     assert invalid.json()["valid"] is False
@@ -95,12 +94,12 @@ def test_upload_bounds_and_unsupported_formats(user_auth: dict[str, str]) -> Non
     validator.executable = "missing-corpora-validate"
     try:
         with TestClient(app) as client:
-            unsupported = upload(client, user_auth, "mini.pdf", b"content")
+            for filename in ("mini.pdf", "mini.ctei", "mini.cusx"):
+                assert upload(client, user_auth, filename, b"content").status_code == 415
             oversized = upload(client, user_auth, "mini.zip", b"x" * 3_000_001)
             missing_core = upload(client, user_auth, "mini.zip", b"archive")
     finally:
         validator.executable = original
-    assert unsupported.status_code == 415
     assert oversized.status_code == 413
     assert missing_core.status_code == 503
 
