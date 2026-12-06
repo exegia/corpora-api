@@ -6198,7 +6198,7 @@
       },
       "SupabaseUserJWT": {
         "bearerFormat": "JWT",
-        "description": "Verified Supabase access token. User-owned routes require this scheme.",
+        "description": "Supabase access token for an active session. Signed-out requests return 401.",
         "scheme": "bearer",
         "type": "http"
       }
@@ -6289,6 +6289,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -6356,6 +6359,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -6568,6 +6574,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -6617,6 +6626,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -7734,6 +7746,9 @@
           },
           "401": {
             "description": "Missing or invalid bearer token"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -7794,6 +7809,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -7837,6 +7855,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -7916,6 +7937,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -7981,6 +8005,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -8031,6 +8058,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -8104,6 +8134,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -8178,6 +8211,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -8254,6 +8290,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -8327,6 +8366,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -8454,6 +8496,9 @@
           },
           "401": {
             "description": "Missing or invalid bearer token"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -9251,6 +9296,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -9410,6 +9458,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -9472,6 +9523,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -9744,6 +9798,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -9806,6 +9863,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -9868,6 +9928,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -9930,6 +9993,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10089,6 +10155,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10151,6 +10220,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10213,6 +10285,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10441,6 +10516,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10493,6 +10571,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10554,6 +10635,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10715,6 +10799,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10796,6 +10883,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10856,6 +10946,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10918,6 +11011,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -10978,6 +11074,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -11274,6 +11373,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -11326,6 +11428,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -11387,6 +11492,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -11455,6 +11563,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -11507,6 +11618,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -11962,6 +12076,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12053,6 +12170,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12115,6 +12235,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12175,6 +12298,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12237,6 +12363,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12328,6 +12457,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12413,6 +12545,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12494,6 +12629,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12554,6 +12692,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12616,6 +12757,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12676,6 +12820,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12738,6 +12885,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12800,6 +12950,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12862,6 +13015,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -12924,6 +13080,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -13015,6 +13174,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -13087,6 +13249,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [
@@ -13176,6 +13341,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
           }
         },
         "security": [

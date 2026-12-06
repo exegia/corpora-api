@@ -57,7 +57,7 @@ print("Identity request:", identity.status_code)
 
 This assumes the test account already exists and the project permits password sign-in. It does not create an account or bypass email confirmation. Install `requests` in your own virtual environment if needed.
 
-Corpus routes check the live session as well as the signed token. Signing out blocks new corpus requests from that session. A creation already accepted while signed in may finish after sign-out. `/auth/me` verifies identity; use an actual corpus request to test live-session revocation.
+Every request carrying a user credential on a user route checks the live session before its handler runs. This includes `GET /v1/auth/me`. After sign-out, a new request with that session returns 401. If the session check is unavailable, the API returns 503. An already-admitted save or download may finish.
 
 For an anonymous public read, **omit the Authorization header entirely**. An invalid, expired, or revoked token is rejected rather than treated as anonymous.
 

@@ -36,6 +36,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.mark.usefixtures("local_session_rpc")
 def test_creation_sessions_retries_and_privileges(monkeypatch, tmp_path):
     psycopg = pytest.importorskip("psycopg")
     url, dsn = os.environ["API_URL"].rstrip("/"), os.environ["DB_URL"]
@@ -44,6 +45,7 @@ def test_creation_sessions_retries_and_privileges(monkeypatch, tmp_path):
     anon, service = os.environ["ANON_KEY"], os.environ["SERVICE_ROLE_KEY"]
     for key, value in {
         "SUPABASE_URL": url,
+        "SUPABASE_INGEST_API_KEY": os.environ["PUBLISHABLE_KEY"],
         "SUPABASE_SERVICE_ROLE_KEY": service,
         "SUPABASE_JWKS_URL": url + "/auth/v1/.well-known/jwks.json",
         "SUPABASE_JWT_ISSUER": url + "/auth/v1",

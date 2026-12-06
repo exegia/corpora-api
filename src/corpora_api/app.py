@@ -297,17 +297,9 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
     except UserAuthError:
         return JSONResponse(status_code=401, content={"detail": "Invalid bearer token"})
 
-    if (
-        _curation_path(request.url.path)
-        or request.url.path == "/v1/ingest"
-        or request.url.path.startswith("/v1/doc4cf/")
-        or request.url.path.startswith("/v1/ingest/")
-        or request.url.path == "/v1/ai/drafts"
-        or request.url.path.startswith("/v1/ai/drafts/")
-    ):
-        denial = await _inactive_session(credential)
-        if denial is not None:
-            return denial
+    denial = await _inactive_session(credential)
+    if denial is not None:
+        return denial
 
     request.state.user_id = claims["sub"]
     request.state.user_claims = claims
@@ -1307,10 +1299,6 @@ async def ai_validate(
     from corpora_api.ai_validation import validate_hub_scope, validate_scope
 
     response.headers["Cache-Control"] = "no-store"
-    if request.scope.corpus.startswith("draft:"):
-        denial = await _inactive_session(current_user_token.get())
-        if denial is not None:
-            return denial
     if request.scope.corpus.startswith("corpus:"):
         result = await validate_hub_scope(http_request.state.user_claims, request.scope)
     else:
@@ -1886,7 +1874,7 @@ def public_openapi() -> dict[str, Any]:
                 "scheme": "bearer",
                 "bearerFormat": "JWT",
                 "description": (
-                    "Verified Supabase access token. User-owned routes require this scheme."
+                    "Supabase access token for an active session. Signed-out requests return 401."
                 ),
             },
         }
@@ -1897,6 +1885,10 @@ def public_openapi() -> dict[str, Any]:
                     operation["security"] = [{scheme: []}]
                     if method == "get" and public_corpus_read_path(path):
                         operation["security"].append({})
+                    if scheme == "SupabaseUserJWT":
+                        operation.setdefault("responses", {}).setdefault(
+                            "503", {"description": "Session verification unavailable"}
+                        )
                     operation.setdefault("responses", {})["401"] = {
                         "description": "Missing or invalid bearer token"
                     }
