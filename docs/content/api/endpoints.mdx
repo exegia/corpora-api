@@ -139,6 +139,10 @@ Doc4CF checks the imported context against the corpus inventory before rendering
 
 | Operation | Path | Access |
 | --- | --- | --- |
+| [Reject a suggestion](/api/reject_ai_suggestion_v1_ai_suggestions__suggestion_id__reject_post) | `POST /v1/ai/suggestions/{suggestion_id}/reject` | User |
+| [Undo a change](/api/undo_ai_change_v1_ai_changes__change_id__undo_post) | `POST /v1/ai/changes/{change_id}/undo` | User |
+| [Preview a corpus-wide change](/api/preview_ai_change_v1_ai_confirmations_preview_post) | `POST /v1/ai/confirmations/preview` | User |
+| [Confirm a reviewed change](/api/confirm_ai_change_v1_ai_confirmations_post) | `POST /v1/ai/confirmations` | User |
 | [Apply a suggestion](/api/apply_ai_suggestion_v1_ai_suggestions__suggestion_id__apply_post) | `POST /v1/ai/suggestions/{suggestion_id}/apply` | User |
 | [List draft changes](/api/list_ai_changes_v1_ai_changes_get) | `GET /v1/ai/changes` | User |
 | [List Ai Threads](/api/list_ai_threads_v1_ai_threads_get) | `GET /v1/ai/threads` | User |
@@ -172,9 +176,29 @@ To read the journal, pass `corpus=draft:{draft_id}` and optionally `node_id`, `l
 and `offset` to `GET /v1/ai/changes`.
 
 Apply supports existing node features on an owned draft. It returns 409 for stale
-evidence, 423 for a locked draft, and 428 for a corpus-wide proposal. Source text,
+evidence, 423 for a locked draft, and 428 when a corpus-wide proposal needs confirmation. Source text,
 structural features, and section labels referenced by a packaged table of contents
 require a separate editing workflow.
+
+Reject returns an empty 204, including on retry. The thread records the rejection
+without creating a draft version. Undo accepts a field change ID from the journal.
+It restores every field in the original operation as one new version, provided
+the draft is still at that operation's revision. Retrying through any field in
+the group returns the same undo operation and the matching inverse field entry.
+
+For a corpus-wide suggestion, the signed-in client completes these steps.
+
+1. POST `{"action":"apply","target_id":"<suggestion-id>"}` to
+   `/v1/ai/confirmations/preview`. For undo, use `"action":"undo"` and a field change ID.
+2. Show the field diff, affected node and document counts, text sample, and the
+   incoming Text-Fabric references in the draft. The preview reports the full
+   incoming reference count and samples up to 20. External indexes are outside
+   this archive preview.
+3. When the editor explicitly confirms, POST the same action and target, the
+   returned `preview_id`, and `"confirmed":true` to `/v1/ai/confirmations`.
+4. Send the returned `confirmation_token` in the apply or undo request body.
+   It expires after five minutes. A new confirmation replaces the prior one for
+   that action. An updated thread or draft requires a fresh preview.
 
 ## Limits and response formats
 

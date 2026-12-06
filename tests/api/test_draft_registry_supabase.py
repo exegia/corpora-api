@@ -545,7 +545,8 @@ def _fail_revision_commit(db, document_id):
         db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
 
 
-def test_apply_suggestion_commits_draft_and_history_together(monkeypatch, tmp_path):
+@pytest.mark.parametrize("corpus_wide", [False, True], ids=["node", "confirmed-corpus"])
+def test_apply_suggestion_commits_draft_and_history_together(monkeypatch, tmp_path, corpus_wide):
     from corpus_validate.ai_scope import scope_content_hash
 
     from corpora_api.app import app
@@ -583,7 +584,11 @@ def test_apply_suggestion_commits_draft_and_history_together(monkeypatch, tmp_pa
             scope = dict(
                 corpus=draft["corpus"], level="word", node_id=1, label="word", version="1.0"
             )
-            digest = scope_content_hash(source, (1,))
+            if corpus_wide:
+                scope.update(level="corpus", node_id=None, label="whole draft")
+            digest = scope_content_hash(
+                source, tuple(range(1, source.F.otype.maxNode + 1)) if corpus_wide else (1,)
+            )
             scope["content_hash"] = digest
             created_thread = api.post("/v1/ai/threads", headers=auth, json={"scope": scope})
             assert created_thread.status_code == 200, created_thread.text
@@ -601,15 +606,19 @@ def test_apply_suggestion_commits_draft_and_history_together(monkeypatch, tmp_pa
                 base_version=draft["version"],
                 content_hash=digest,
             )
+            if corpus_wide:
+                suggestion["diff"].append({"field": "book", "old": None, "new": "annotation"})
             item = {
                 "section_id": thread["sections"][0]["id"],
                 "created_at": thread["created_at"],
                 "suggestion": suggestion,
             }
+            discard_id = thread["id"] + ":" + str(uuid4())
+            discard = {**item, "suggestion": {**suggestion, "id": discard_id}}
             db.execute(
                 "UPDATE public.corpus_ai_threads SET data=jsonb_set(data,'{suggestions}',%s), "
                 "revision=revision+1 WHERE owner=%s AND id=%s",
-                (Jsonb([item]), owner, thread["id"]),
+                (Jsonb([item, discard]), owner, thread["id"]),
             )
             suggestions = "/v1/ai/threads/" + thread["id"] + "/suggestions"
             assert read(suggestions)["suggestions"][0]["suggestion"]["id"] == suggestion_id
@@ -617,8 +626,68 @@ def test_apply_suggestion_commits_draft_and_history_together(monkeypatch, tmp_pa
             assert read(path + "/nodes/1")["data"]["features"]["lemma"] == "first"
             apply = f"/v1/ai/suggestions/{suggestion_id}/apply"
             history = "/v1/ai/changes"
+            confirm = "/v1/ai/confirmations"
+
+            def permit(action, target):
+                identity = {"action": action, "target_id": target}
+                preview = api.post(confirm + "/preview", headers=auth, json=identity)
+                assert preview.status_code == 200, preview.text
+                details = preview.json()
+                assert details["affected_nodes"] == 1 and details["sample_text"] == "A"
+                assert details["node_type"] == "word" and len(details["diff"]) == 2
+                assert details["revision"] == read(path)["revision"]
+                approval = {**identity, "preview_id": details["preview_id"], "confirmed": True}
+                assert (
+                    api.post(
+                        confirm, headers=auth, json={**approval, "confirmed": False}
+                    ).status_code
+                    == 422
+                )
+                assert (
+                    api.post(
+                        confirm, headers=auth, json={**approval, "preview_id": "0" * 64}
+                    ).status_code
+                    == 409
+                )
+                granted = api.post(confirm, headers=auth, json=approval)
+                assert granted.status_code == 200, granted.text
+                return {"confirmation_token": granted.json()["confirmation_token"]}
+
+            rejected = "/v1/ai/suggestions/" + discard_id + "/reject"
+            for _ in range(2):
+                reply = api.post(rejected, headers=auth)
+                assert reply.status_code == 204 and reply.content == b""
+            assert read(suggestions)["suggestions"][1]["suggestion"]["status"] == "rejected"
+            assert read(path) == draft and read(history, corpus=draft["corpus"])["entries"] == []
+            assert (
+                api.post(rejected.replace("/reject", "/apply"), headers=auth, json={}).status_code
+                == 409
+            )
+            body = {}
+            if corpus_wide:
+                assert api.post(apply, headers=auth, json={}).status_code == 428
+                assert (
+                    api.post(
+                        apply, headers=auth, json={"confirmation_token": "invalid"}
+                    ).status_code
+                    == 428
+                )
+                body = permit("apply", suggestion_id)
+                # A proof for a previous thread revision or an expired confirmation cannot publish.
+                db.execute(
+                    "UPDATE public.corpus_ai_threads SET revision=revision+1 WHERE id=%s",
+                    (thread["id"],),
+                )
+                assert api.post(apply, headers=auth, json=body).status_code == 428
+                body = permit("apply", suggestion_id)
+                db.execute(
+                    "UPDATE public.corpus_ai_confirmations SET expires_at=now() WHERE owner=%s",
+                    (owner,),
+                )
+                assert api.post(apply, headers=auth, json=body).status_code == 428
+                body = permit("apply", suggestion_id)
             with _fail_revision_commit(db, draft["id"]) as sequence:
-                failed = api.post(apply, json={}, headers=auth)
+                failed = api.post(apply, json=body, headers=auth)
                 assert failed.status_code in (409, 500, 503), (failed.status_code, failed.text)
                 witness = db.execute(
                     sql.SQL("SELECT is_called FROM {}").format(sequence)
@@ -630,11 +699,11 @@ def test_apply_suggestion_commits_draft_and_history_together(monkeypatch, tmp_pa
             assert read(history, corpus=draft["corpus"])["entries"] == []
             assert read(suggestions)["suggestions"][0]["suggestion"]["status"] == "pending"
 
-            applied = api.post(apply, json={}, headers=auth)
+            applied = api.post(apply, json=body, headers=auth)
             assert applied.status_code == 200, applied.text
             assert applied.json()["suggestion_id"] == suggestion_id
             assert applied.json()["status"] == "applied"
-            retry = api.post(apply, json={}, headers=auth)
+            retry = api.post(apply, json=body, headers=auth)
             assert (retry.status_code, retry.json()) == (200, applied.json())
             after = read(path)
             assert after["revision"] != draft["revision"] and after["digest"] != draft["digest"]
@@ -642,7 +711,9 @@ def test_apply_suggestion_commits_draft_and_history_together(monkeypatch, tmp_pa
             versions = read(path + "/versions")["data"]["versions"]
             assert len(versions) == len(before_versions) + 1
             assert [v["id"] for v in versions if v["current"]] == [after["version"]]
-            (change,) = read(history, corpus=draft["corpus"])["entries"]
+            original_changes = read(history, corpus=draft["corpus"])["entries"]
+            assert len(original_changes) == (2 if corpus_wide else 1)
+            change = original_changes[0]
             assert change["change_id"] == applied.json()["change"]["change_id"]
             assert (change["corpus"], change["version"], change["applied_by"]) == (
                 draft["corpus"],
@@ -659,6 +730,55 @@ def test_apply_suggestion_commits_draft_and_history_together(monkeypatch, tmp_pa
                 "lemma",
                 "first",
                 "edited",
+            )
+            assert read(suggestions)["suggestions"][0]["suggestion"]["status"] == "applied"
+            assert api.post(apply.replace("/apply", "/reject"), headers=auth).status_code == 409
+
+            def undo_route(entry):
+                return "/v1/ai/changes/" + entry["change_id"] + "/undo"
+
+            foreign, foreign_token = _create_user(client, url, admin, anon, "foreign")
+            try:
+                other = {"Authorization": "Bearer " + foreign_token}
+                assert api.post(undo_route(change), headers=other).status_code == 404
+                assert api.post(rejected, headers=other).status_code == 404
+                assert (
+                    api.post(
+                        confirm + "/preview",
+                        headers=other,
+                        json={"target_id": suggestion_id, "action": "apply"},
+                    ).status_code
+                    == 404
+                )
+            finally:
+                client.delete(
+                    url + "/auth/v1/admin/users/" + foreign, headers=admin
+                ).raise_for_status()
+            inverse = {}
+            if corpus_wide:
+                assert api.post(undo_route(change), headers=auth, json=body).status_code == 428
+                inverse = permit("undo", change["change_id"])
+            with _fail_revision_commit(db, draft["id"]):
+                failed = api.post(undo_route(change), headers=auth, json=inverse)
+                assert failed.status_code == 503, failed.text
+            assert read(path) == after
+            undone = api.post(undo_route(change), headers=auth, json=inverse)
+            assert undone.status_code == 200, undone.text
+            group = undone.json()
+            assert group["reverted_change_id"] == change["change_id"]
+            assert [e["reverts"] for e in group["reverts"]] == [
+                e["change_id"] for e in original_changes
+            ]
+            for changed, reverted in zip(original_changes, group["reverts"], strict=True):
+                assert reverted["previous_value"] == changed["new_value"]
+                assert reverted["new_value"] == changed["previous_value"]
+                replay = api.post(undo_route(changed), headers=auth).json()
+                assert replay["operation_id"] == group["operation_id"]
+                assert replay["revert"] == reverted
+            assert read(path + "/nodes/1")["data"]["features"]["lemma"] == "first"
+            assert len(read(path + "/versions")["data"]["versions"]) == len(before_versions) + 2
+            assert len(read(history, corpus=draft["corpus"])["entries"]) == 2 * len(
+                original_changes
             )
             assert read(suggestions)["suggestions"][0]["suggestion"]["status"] == "applied"
         finally:

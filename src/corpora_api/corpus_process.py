@@ -130,6 +130,10 @@ def _main() -> None:
             edited = edit_archive(data, **args)
             value = {"archive": base64.b64encode(edited).decode("ascii")}
             max_response = MAX_CORPUS_EDIT_WORKER_RESPONSE_BYTES
+        elif operation == "preview_suggestion":
+            from corpora_api.suggestion_archive import preview_archive
+
+            value = preview_archive(data, **args)
         elif operation == "apply_suggestion":
             from corpora_api.suggestion_archive import apply_archive
 

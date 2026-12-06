@@ -142,3 +142,10 @@ The follow-up migration `20261205020000_apply_draft_suggestion.sql` adds the
 owner-filtered change journal and service RPCs for applying stored suggestions.
 The transaction publishes the staged revision, its change receipt, and the
 suggestion status together. Apply this migration before deploying those routes.
+
+For grouped undo and corpus-wide confirmation, apply
+`20261205030000_draft_undo_confirmations.sql` after the apply migration and
+before deploying the new API. The earlier API can still use its original RPC.
+Verify RLS on `corpus_ai_confirmations` and confirm only the service role
+can call `corpora_commit_draft_change` and `corpora_find_applied_change`.
+Confirmation tokens are stored as hashes and consumed in the publishing transaction.

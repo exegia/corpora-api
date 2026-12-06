@@ -53,6 +53,16 @@ def _operation_id(namespace: str, key: str | None) -> str:
     return str(uuid5(NAMESPACE_URL, namespace + ":" + normalized))
 
 
+def suggestion_thread(suggestion_id: str) -> str:
+    try:
+        thread, local = suggestion_id.split(":")
+        if f"{UUID(thread)}:{UUID(local)}" != suggestion_id:
+            raise ValueError("Noncanonical suggestion ID")
+        return thread
+    except ValueError as error:
+        raise HTTPException(404, "Suggestion not found") from error
+
+
 class ThreadService:
     def __init__(
         self, store: ThreadStore, storage: Any, jobs: Any, drafts: Any, validator: Any, claims: dict
@@ -237,6 +247,20 @@ class ThreadService:
             messages=record.data.messages[offset:end],
             next_offset=end if end < len(record.data.messages) else None,
         )
+
+    async def reject(self, owner: str, suggestion_id: str) -> None:
+        async def change(state: ThreadState) -> None:
+            matches = [
+                item.suggestion for item in state.suggestions if item.suggestion.id == suggestion_id
+            ]
+            if len(matches) != 1:
+                raise HTTPException(404, "Suggestion not found")
+            suggestion = matches[0]
+            if suggestion.status not in ("pending", "rejected"):
+                raise HTTPException(409, "Suggestion is no longer pending")
+            suggestion.status = "rejected"
+
+        await self._update(owner, suggestion_thread(suggestion_id), change)
 
     def suggestions(self, owner: str, thread_id: str, limit: int, offset: int) -> AISuggestionList:
         record = self._record(owner, thread_id)
