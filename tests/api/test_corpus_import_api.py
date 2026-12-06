@@ -26,6 +26,7 @@ def configured(monkeypatch, tmp_path):
         monkeypatch.setenv(name, value)
     claims = {"sub": str(uuid4()), "session_id": str(uuid4()), "exp": int(time.time()) + 3600}
     monkeypatch.setattr(app_module, "verify_user_token", lambda _: claims)
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
     monkeypatch.setattr(imports, "read_metadata", lambda *_: SimpleNamespace(revision=1))
     corpus, operation = uuid4(), uuid4()
     data = real_archive(tmp_path)

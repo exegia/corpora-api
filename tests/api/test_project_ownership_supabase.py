@@ -19,6 +19,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.parametrize("with_restrictive_policy", [False, True])
+@pytest.mark.usefixtures("local_session_rpc")
 def test_project_owner_is_authenticated_and_cannot_be_forged(with_restrictive_policy, monkeypatch):
     psycopg = pytest.importorskip("psycopg")
     url, dsn = os.environ["API_URL"].rstrip("/"), os.environ["DB_URL"]
@@ -336,6 +337,7 @@ def test_project_owner_is_authenticated_and_cannot_be_forged(with_restrictive_po
             )
             for key, value in {
                 "SUPABASE_URL": url,
+                "SUPABASE_INGEST_API_KEY": os.environ["PUBLISHABLE_KEY"],
                 "SUPABASE_SERVICE_ROLE_KEY": service,
                 "SUPABASE_JWKS_URL": url + "/auth/v1/.well-known/jwks.json",
                 "SUPABASE_JWT_ISSUER": url + "/auth/v1",

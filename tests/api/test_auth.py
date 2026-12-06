@@ -23,6 +23,7 @@ ISSUER = "https://example.supabase.co/auth/v1"
 
 @pytest.fixture
 def signing_key(monkeypatch: pytest.MonkeyPatch) -> rsa.RSAPrivateKey:
+    monkeypatch.setattr("corpora_api.app.ingest_session_active", lambda _: True)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     monkeypatch.setenv("PROJECT_REF", "example")
     monkeypatch.delenv("SUPABASE_JWKS_URL", raising=False)
@@ -121,6 +122,13 @@ def test_ingestion_rejects_inactive_or_uncheckable_sessions(
 @pytest.mark.parametrize(
     ("method", "path"),
     [
+        ("GET", "/v1/auth/me"),
+        ("GET", "/v1/ai/providers"),
+        ("POST", "/v1/validate"),
+        ("POST", "/v1/ai/validate"),
+        ("GET", "/v1/refs/resolve"),
+        ("GET", "/v1/storage"),
+        ("GET", "/v1/corpora"),
         ("POST", "/v1/ai/drafts"),
         ("GET", "/v1/ai/drafts"),
         ("GET", "/v1/ai/drafts/00000000-0000-0000-0000-000000000000"),
@@ -133,7 +141,7 @@ def test_ingestion_rejects_inactive_or_uncheckable_sessions(
         ("GET", "/v1/ai/drafts/00000000-0000-0000-0000-000000000000/sections"),
     ],
 )
-def test_drafts_reject_inactive_or_uncheckable_sessions(
+def test_user_routes_reject_inactive_or_uncheckable_sessions(
     monkeypatch: pytest.MonkeyPatch,
     signing_key: rsa.RSAPrivateKey,
     unavailable: bool,
