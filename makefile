@@ -47,6 +47,7 @@ setup: install hooks env-init agents-link ## First-time setup: deps, git hooks, 
 install: ## Install dependencies for every detected stack.
 	@$(STACK) run install
 	@npm ci --prefix docs
+	@npm ci --prefix graphql
 
 .PHONY: hooks
 hooks: ## Install pre-commit, commit-msg and pre-push git hooks.
@@ -74,10 +75,12 @@ lint-check: ## Verify formatting and lint rules (no changes).
 .PHONY: typecheck
 typecheck: ## Run type checkers.
 	@$(STACK) run typecheck
+	@npm run typecheck --prefix graphql
 
 .PHONY: test
 test: ## Run the unit/integration tests (e2e and evals are separate).
 	@$(STACK) run test
+	@npm test --prefix graphql
 
 .PHONY: e2e
 e2e: ## Run end-to-end tests.

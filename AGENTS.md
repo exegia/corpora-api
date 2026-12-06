@@ -8,7 +8,8 @@ This repository is **Corpora API**, a Python FastAPI and FastMCP adapter for the
 `corpora-text-check` executable and TEI, EPUB, and PDF converter packages from
 `exegia/corpora-core`. The root Vercel project runs the pinned core in a container;
 `docs/` is a separate Astro/Fumapress site on Vercel. The shared template automation
-remains, but only Python at the root and Astro in `docs/` are application stacks here.
+remains. The optional Node gateway in `graphql/` exposes CLI operations through the REST API.
+Root install, typecheck, and test targets include the gateway.
 
 ## Do this first
 

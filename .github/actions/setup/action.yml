@@ -61,7 +61,7 @@ runs:
       with:
         enable-cache: true
 
-    # ── Node (Astro docs) ──
+    # ── Node (Astro docs and GraphQL gateway) ──
     - name: Set up Node
       if: steps.detect.outputs.node == 'true'
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -69,7 +69,9 @@ runs:
         node-version: ${{ steps.detect.outputs.node_file == '' && 'lts/*' || '' }}
         node-version-file: ${{ steps.detect.outputs.node_file }}
         cache: ${{ steps.detect.outputs.cache }}
-        cache-dependency-path: docs/package-lock.json
+        cache-dependency-path: |
+          docs/package-lock.json
+          graphql/package-lock.json
 
     # ── Rust (GPUI) ──
     - name: Set up Rust toolchain

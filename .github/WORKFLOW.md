@@ -5,7 +5,8 @@ How to operate Corpora API's inherited template release flow. Rules live in
 
 The root stack is Python; the Astro/Fumapress site is nested in `docs/`. The setup
 action installs Node 24 for that nested package. `make install` also runs
-`npm ci --prefix docs`, and `make ci` type-checks and builds the site.
+`npm ci` in both `docs/` and `graphql/`. CI type-checks and builds the site and runs
+the Apollo gateway typecheck and tests.
 After an endpoint or response-model change, run `uv run python scripts/export_openapi.py`
 and commit the generated `docs/openapi.json` with the code.
 

@@ -22,7 +22,7 @@ hosted targets.
 | Scan for secrets               | `make secrets-scan`                                            |
 
 Root targets detect Python from `pyproject.toml`; `make ci` also installs, type-checks, and
-builds the nested `docs/` site. After changing routes or models, run
+builds the nested `docs/` site and checks the Apollo gateway in `graphql/`. After changing routes or models, run
 `uv run python scripts/export_openapi.py` and commit `docs/openapi.json`.
 The docs install patches `fumadocs-openapi` 12.6.2 request examples; review
 `docs/scripts/patch-openapi-example.mjs` before upgrading that dependency.

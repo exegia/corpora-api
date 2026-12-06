@@ -4,6 +4,9 @@ FastAPI and FastMCP interfaces for [corpora-core](https://github.com/exegia/corp
 
 ## What is exposed
 
+For GraphQL access to conversion, validation, and corpus browsing, run the optional
+[Apollo gateway and client](graphql/README.md) alongside FastAPI.
+
 | REST operation | MCP tool | Core operation |
 | --- | --- | --- |
 | `POST /v1/checks/structure` | `check_xml_structure` | Strict XML check and source-bound diagnostics |

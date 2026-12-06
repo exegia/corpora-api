@@ -32,6 +32,9 @@ allow-direct-references = true
 [tool.hatch.build.targets.wheel]
 packages = ["src/corpora_api"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["/graphql/node_modules"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests/api"]
 
