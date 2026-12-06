@@ -1,0 +1,34 @@
+---
+title: "Testing"
+description: "Start FastAPI and the Apollo gateway, then verify a credential-free query."
+---
+
+From a separate checkout of the gateway snapshot, start the API:
+
+```bash
+git clone https://github.com/exegia/corpora-api.git corpora-graphql
+cd corpora-graphql
+git checkout d6b89d6d7dffe80489e7dbc2af1b7a614b1f0000
+uv run uvicorn corpora_api.app:app --port 8000
+```
+
+In another terminal, use Node.js 24 or newer:
+
+```bash
+cd corpora-graphql/graphql
+npm ci
+npm test
+npm start
+```
+
+```bash
+curl -sS http://127.0.0.1:4000/v1/graphql \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"{ __typename }"}'
+```
+
+```json
+{"data":{"__typename":"Query"}}
+```
+
+That query verifies the gateway. To verify the upstream reader, open the [live explorer](/graphql/explorer), select **Read passages**, and supply a readable corpus UUID. A private corpus requires the owner's access token. Check the response's `errors` array even when HTTP returns 200.

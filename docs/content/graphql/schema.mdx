@@ -1,0 +1,248 @@
+---
+title: Schema and relationships
+description: Follow the data returned by each GraphQL field.
+---
+
+| Start with | Returns | Follow the relationship |
+| --- | --- | --- |
+| `index` | CorpusIndex | Inspect section metadata and node type statistics |
+| `sections` | SectionPage | Select a child or request the next offset |
+| `passages` | PassagePage | Read passage references, text and token data |
+| `node` | CorpusNode | Inspect its slot range, features and surrounding nodes |
+| `versions` | VersionPage | Use the next history cursor to retrieve older versions |
+| Conversion mutations | Conversion | Select checksums, status and archive bytes |
+| `validate` | Validation | Inspect checks, reasons and verdict |
+
+<ResourceFile href="/reference/schema.graphql" label="GraphQL schema" />
+
+<Accordions>
+<Accordion title="Query">
+
+```graphql
+type Query {
+  """Section tree and node types for a corpus UUID."""
+  index(corpusId: ID!): CorpusIndex
+  sections(corpusId: ID!, parent: String, offset: Int, limit: Int): SectionPage
+  passages(corpusId: ID!, ref: String, fmt: String, offset: Int, limit: Int): PassagePage
+  node(corpusId: ID!, node: Int!): CorpusNode
+  versions(corpusId: ID!, before: ID, limit: Int): VersionPage
+}
+```
+
+</Accordion>
+<Accordion title="Mutation">
+
+```graphql
+type Mutation {
+  convertTei(file: UploadInput!, options: TeiOptions): Conversion
+  convertEpub(file: UploadInput!, repair: Boolean): Conversion
+  convertPdf(file: UploadInput!, languages: PdfLanguages): Conversion
+  validate(file: UploadInput!): Validation
+}
+```
+
+</Accordion>
+<Accordion title="UploadInput">
+
+```graphql
+input UploadInput {
+  filename: String!
+  base64: String!
+}
+```
+
+</Accordion>
+<Accordion title="TeiChoice">
+
+```graphql
+enum TeiChoice { reject original edited }
+```
+
+</Accordion>
+<Accordion title="TeiApparatus">
+
+```graphql
+enum TeiApparatus { reject lemma witness }
+```
+
+</Accordion>
+<Accordion title="TeiNotes">
+
+```graphql
+enum TeiNotes { separate include }
+```
+
+</Accordion>
+<Accordion title="PdfLanguages">
+
+```graphql
+enum PdfLanguages { eng fra heb eng_fra eng_heb }
+```
+
+</Accordion>
+<Accordion title="TeiOptions">
+
+```graphql
+input TeiOptions {
+  choice: TeiChoice
+  apparatus: TeiApparatus
+  witness: String
+  notes: TeiNotes
+  allow_no_namespace: Boolean
+}
+```
+
+</Accordion>
+<Accordion title="Conversion">
+
+```graphql
+type Conversion {
+  """A gated PDF archive contains its review report."""
+  status: String!
+  sourceSha256: String!
+  artifactSha256: String!
+  archiveBase64: String!
+}
+```
+
+</Accordion>
+<Accordion title="Validation">
+
+```graphql
+type Validation {
+  corpus: String!
+  path: String!
+  valid: Boolean!
+  stats: JSON
+  reasons: [String!]!
+  checks: JSON!
+  source_verified: Boolean
+}
+```
+
+</Accordion>
+<Accordion title="CorpusIndex">
+
+```graphql
+type CorpusIndex {
+  toc: JSON
+  sections: JSON
+  node_types: [NodeTypeStat!]!
+}
+```
+
+</Accordion>
+<Accordion title="NodeTypeStat">
+
+```graphql
+type NodeTypeStat {
+  type: String!
+  count: Int!
+  avg_slots: Float!
+  is_slot: Boolean!
+}
+```
+
+</Accordion>
+<Accordion title="SectionPage">
+
+```graphql
+type SectionPage {
+  parent: String
+  levels: [String!]!
+  items: [JSON!]!
+  total: Int!
+  offset: Int!
+  limit: Int!
+  next_offset: Int
+}
+```
+
+</Accordion>
+<Accordion title="PassagePage">
+
+```graphql
+type PassagePage {
+  ref: String
+  format: String!
+  passages: [Passage!]!
+  total: Int!
+  offset: Int!
+  limit: Int!
+  next_offset: Int
+}
+```
+
+</Accordion>
+<Accordion title="Passage">
+
+```graphql
+type Passage {
+  node: Int!
+  ref: String!
+  text: String!
+  tokens: [JSON!]!
+}
+```
+
+</Accordion>
+<Accordion title="CorpusNode">
+
+```graphql
+type CorpusNode {
+  node: Int!
+  otype: String!
+  is_slot: Boolean!
+  slot_type: String!
+  first_slot: Int
+  last_slot: Int
+  section_ref: String!
+  text: String!
+  features: JSON!
+  annotation: JSON
+  node_types: [String!]!
+  context: [NodeContext!]!
+  occurrences: Int!
+  occurrences_in_section: Int!
+}
+```
+
+</Accordion>
+<Accordion title="NodeContext">
+
+```graphql
+type NodeContext {
+  node: Int!
+  otype: String!
+  ref: String!
+}
+```
+
+</Accordion>
+<Accordion title="VersionPage">
+
+```graphql
+type VersionPage {
+  corpus_id: ID!
+  current_sequence: ID
+  versions: [CorpusVersion!]!
+  next_before: ID
+}
+```
+
+</Accordion>
+<Accordion title="CorpusVersion">
+
+```graphql
+type CorpusVersion {
+  sequence: ID!
+  commit_sha: String!
+  parent_sha: String
+  operation_id: ID!
+  actor_id: ID!
+  created_at: String!
+}
+```
+
+</Accordion>
+</Accordions>

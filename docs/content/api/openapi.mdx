@@ -1,0 +1,15 @@
+---
+title: "OpenAPI"
+description: "Download the API contract or inspect a specific operation."
+---
+
+<Cards>
+<Card title="Deployed OpenAPI JSON" href="https://api.exegia.co/v1/openapi.json" description="Schemas, security requirements, parameters and responses from the running service." />
+<Card title="Endpoint tester" href="/api/endpoints" description="Choose an operation to inspect its request and send it to the selected server." />
+</Cards>
+
+```bash
+curl -fsS https://api.exegia.co/v1/openapi.json -o corpora-openapi.json
+```
+
+For a protected operation, use [your own test session](/api/authentication#user-access-token). For a local test, select the local server in the playground and [start the API](/api/testing#local-test-token).

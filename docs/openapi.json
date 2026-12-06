@@ -11641,6 +11641,9 @@
           "200": {
             "content": {
               "application/json": {
+                "example": {
+                  "status": "ok"
+                },
                 "schema": {
                   "additionalProperties": {
                     "type": "string"

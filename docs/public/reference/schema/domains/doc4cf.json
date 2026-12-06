@@ -1,0 +1,53 @@
+{
+  "description": "Corpora verdict for the Doc4CF feature inventory of a TEI conversion.",
+  "types": {
+    "Doc4cfVerdict": {
+      "description": "Versioned TEI feature coverage check bound to an inventory source digest.",
+      "table": false,
+      "fields": {
+        "schema_version": {
+          "type": "String",
+          "description": "Version of the Corpora verdict format."
+        },
+        "passed": {
+          "type": "bool",
+          "description": "Whether all TEI coverage rules passed."
+        },
+        "source_sha256": {
+          "type": "String",
+          "description": "Digest measured by the Doc4CF inventory."
+        },
+        "findings": {
+          "type": "Map<String, Json>[]",
+          "description": "Feature name, expected coverage and observed measurements for each violation."
+        }
+      }
+    },
+    "Doc4cfReport": {
+      "description": "Owner-scoped export of a Doc4CF operation on an immutable source archive.",
+      "table": false,
+      "fields": {
+        "cache_key": {
+          "type": "String",
+          "description": "Digest of the worker version, input archive and operation options."
+        },
+        "source_digest": {
+          "type": "String",
+          "description": "SHA-256 of the input ZIP bytes."
+        },
+        "operation": {
+          "type": "String",
+          "description": "Doc4CF operation used to create the export."
+        },
+        "archive_base64": {
+          "type": "String",
+          "description": "Base64-encoded ZIP containing the portable report files."
+        },
+        "validation_passed": {
+          "type": "bool?",
+          "description": "TEI validation outcome when applicable."
+        }
+      }
+    }
+  }
+}

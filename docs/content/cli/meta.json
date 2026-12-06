@@ -1,1 +1,11 @@
-{"title":"CLI","pages":["index"]}
+{
+  "title": "CLI",
+  "pages": [
+    "globals",
+    "commands",
+    "tui",
+    "rex",
+    "sidecar",
+    "testing"
+  ]
+}

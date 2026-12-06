@@ -5,4 +5,10 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
 import { PassageInspector } from "./passage-inspector";
 
-export default { ...base, PassageInspector, Accordion, Accordions, Step, Steps, Tab, Tabs };
+import { ResourceFile } from "./resource-file";
+
+import { SchemaExplorer } from "./schema-explorer";
+
+import { ModelCatalog } from "./model-catalog";
+
+export default { ...base, ModelCatalog, SchemaExplorer, ResourceFile, PassageInspector, Accordion, Accordions, Step, Steps, Tab, Tabs };

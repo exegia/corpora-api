@@ -1,1 +1,10 @@
-{"pages":["index","api","cli","core","mcp-tools"]}
+{
+  "title": "Corpora Docs",
+  "pages": [
+    "index",
+    "install",
+    "dev",
+    "support",
+    "libraries"
+  ]
+}

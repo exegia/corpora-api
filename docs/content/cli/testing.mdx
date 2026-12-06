@@ -1,0 +1,13 @@
+---
+title: "Testing"
+description: "Verify the installed CLI with a known corpus."
+---
+
+Download [tiny.corpus](/fixtures/tiny.corpus) and complete [reader setup](/cli#set-up-the-reader).
+
+```bash
+corpora validate tiny.corpus --json
+corpora show tiny.corpus --ref Mini --limit 1 --json
+```
+
+Look for `valid: true` and a first passage reading “In the gap and out.” For automation, capture the [exit code](/cli#exit-codes) and JSON on stdout. [Agent skill](/support/agents) · [QA checklist](/core/qa-testing)

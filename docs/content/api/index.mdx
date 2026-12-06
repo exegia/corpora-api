@@ -1,33 +1,21 @@
 ---
-title: API guide
+title: API
 description: Make a public request, choose a credential, and inspect the contract for your next operation.
 ---
 
-## Learn in this order
+<span id="learn-in-this-order"></span>
 
-<Steps>
-<Step>
+## Send your first request
 
-**Connect.** Use curl or a browser fetch client. The hosted API needs no local installation.
+Check the hosted API from a terminal. This request needs no token.
 
 ```bash
 curl -fsS https://api.exegia.co/v1/health
 ```
 
-A running service returns `{"status":"ok"}`. [Two-minute quickstart](/api/getting-started)
+**Expected response** `{"status":"ok"}`
 
-</Step>
-<Step>
-
-**Set up access.** Public, ready corpora support anonymous reads. Use a signed-in user token for owned data or a server-held service token for conversion. [Choose a credential](/api/authentication)
-
-</Step>
-<Step>
-
-**Try a feature.** Choose a task below. Each operation page includes its method, fields, status codes, and playground.
-
-</Step>
-</Steps>
+[Continue the quickstart](/api/getting-started) · [Choose a credential for protected routes](/api/authentication)
 
 ## What can I do?
 
@@ -52,6 +40,7 @@ A running service returns `{"status":"ok"}`. [Two-minute quickstart](/api/gettin
 ## Look up one operation
 
 <Cards>
+  <Card title="OpenAPI" href="/api/openapi" description="Download the deployed schema for client generation and contract checks." />
   <Card title="Endpoint directory" href="/api/endpoints" description="Choose a method to see its payload, response, and access requirements." />
   <Card title="Testing and troubleshooting" href="/api/testing" description="Run a local server or look up a failing status code." />
 </Cards>

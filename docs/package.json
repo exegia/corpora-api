@@ -8,7 +8,10 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "types:check": "astro sync && tsc --noEmit"
+    "types:check": "astro sync && tsc --noEmit",
+    "predev": "node scripts/model-reference.mjs",
+    "pretypes:check": "node scripts/model-reference.mjs",
+    "prebuild": "node scripts/model-reference.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.4",
@@ -24,6 +27,7 @@
     "fumadocs-core": "16.18.3",
     "fumadocs-openapi": "12.6.2",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.18.3",
+    "graphql": "16.15.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "shiki": "^4.6.0",

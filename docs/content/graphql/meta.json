@@ -1,0 +1,8 @@
+{
+  "title": "GraphQL",
+  "pages": [
+    "schema",
+    "explorer",
+    "testing"
+  ]
+}

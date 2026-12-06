@@ -1,0 +1,22 @@
+---
+title: Rex
+---
+
+Inside a [Rex](https://www.superlogical.com/rex) terminal, run a command in a pane or tab of its own:
+
+```console
+$ corpora rex run --where right validate field-guide-tf
+{"block_id":"block:01a2…","exit_code":0}
+```
+
+<Accordions>
+<Accordion title="Subcommands and options">
+
+| Subcommand | What it does |
+| --- | --- |
+| `run COMMAND …` | Run `corpora COMMAND …` in a new pane. `--where below\|right\|window`, `--label`, `--no-wait`, `--timeout`. Exits with the command's status |
+| `workspace` | Open a tab with the terminal app beside a shell |
+| `scripts` | Print the folder of the Lua scripts and `actions.lua` |
+
+</Accordion>
+</Accordions>

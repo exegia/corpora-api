@@ -1,0 +1,134 @@
+"""Variable-shaped core report fields and Text-Fabric features."""
+scalar JSON
+
+type Query {
+  """Section tree and node types for a corpus UUID."""
+  index(corpusId: ID!): CorpusIndex
+  sections(corpusId: ID!, parent: String, offset: Int, limit: Int): SectionPage
+  passages(corpusId: ID!, ref: String, fmt: String, offset: Int, limit: Int): PassagePage
+  node(corpusId: ID!, node: Int!): CorpusNode
+  versions(corpusId: ID!, before: ID, limit: Int): VersionPage
+}
+
+type Mutation {
+  convertTei(file: UploadInput!, options: TeiOptions): Conversion
+  convertEpub(file: UploadInput!, repair: Boolean): Conversion
+  convertPdf(file: UploadInput!, languages: PdfLanguages): Conversion
+  validate(file: UploadInput!): Validation
+}
+
+"""A filename and standard padded base64, up to 3,000,000 decoded bytes."""
+input UploadInput {
+  filename: String!
+  base64: String!
+}
+
+enum TeiChoice { reject original edited }
+enum TeiApparatus { reject lemma witness }
+enum TeiNotes { separate include }
+enum PdfLanguages { eng fra heb eng_fra eng_heb }
+
+input TeiOptions {
+  choice: TeiChoice
+  apparatus: TeiApparatus
+  witness: String
+  notes: TeiNotes
+  allow_no_namespace: Boolean
+}
+
+type Conversion {
+  """A gated PDF archive contains its review report."""
+  status: String!
+  sourceSha256: String!
+  artifactSha256: String!
+  archiveBase64: String!
+}
+
+type Validation {
+  corpus: String!
+  path: String!
+  valid: Boolean!
+  stats: JSON
+  reasons: [String!]!
+  checks: JSON!
+  source_verified: Boolean
+}
+
+type CorpusIndex {
+  toc: JSON
+  sections: JSON
+  node_types: [NodeTypeStat!]!
+}
+
+type NodeTypeStat {
+  type: String!
+  count: Int!
+  avg_slots: Float!
+  is_slot: Boolean!
+}
+
+type SectionPage {
+  parent: String
+  levels: [String!]!
+  items: [JSON!]!
+  total: Int!
+  offset: Int!
+  limit: Int!
+  next_offset: Int
+}
+
+type PassagePage {
+  ref: String
+  format: String!
+  passages: [Passage!]!
+  total: Int!
+  offset: Int!
+  limit: Int!
+  next_offset: Int
+}
+
+type Passage {
+  node: Int!
+  ref: String!
+  text: String!
+  tokens: [JSON!]!
+}
+
+type CorpusNode {
+  node: Int!
+  otype: String!
+  is_slot: Boolean!
+  slot_type: String!
+  first_slot: Int
+  last_slot: Int
+  section_ref: String!
+  text: String!
+  features: JSON!
+  annotation: JSON
+  node_types: [String!]!
+  context: [NodeContext!]!
+  occurrences: Int!
+  occurrences_in_section: Int!
+}
+
+type NodeContext {
+  node: Int!
+  otype: String!
+  ref: String!
+}
+
+type VersionPage {
+  corpus_id: ID!
+  current_sequence: ID
+  versions: [CorpusVersion!]!
+  next_before: ID
+}
+
+type CorpusVersion {
+  sequence: ID!
+  commit_sha: String!
+  parent_sha: String
+  operation_id: ID!
+  actor_id: ID!
+  created_at: String!
+}
