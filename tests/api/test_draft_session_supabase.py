@@ -1,4 +1,4 @@
-"""Real Supabase logout checks for the draft route admission gate."""
+"""Real Supabase logout checks for user route admission."""
 
 import importlib
 import json
@@ -65,6 +65,8 @@ def test_real_logout_blocks_every_new_draft_request(monkeypatch):
             authorization = {"Authorization": "Bearer " + token}
             api = TestClient(app_module.app)
             assert api.get("/v1/ai/drafts", headers=authorization).status_code == 200
+            assert api.get("/v1/auth/me", headers=authorization).json() == {"user_id": user_id}
+            assert api.get("/v1/ai/providers", headers=authorization).status_code == 200
             assert calls == [user_id]
             signed_out = client.post(
                 url + "/auth/v1/logout?scope=local",
@@ -72,6 +74,9 @@ def test_real_logout_blocks_every_new_draft_request(monkeypatch):
             )
             assert signed_out.status_code == 204
             for method, path in (
+                ("GET", "/v1/auth/me"),
+                ("GET", "/v1/ai/providers"),
+                ("POST", "/v1/validate"),
                 ("POST", "/v1/ai/drafts"),
                 ("GET", "/v1/ai/drafts"),
                 ("GET", f"/v1/ai/drafts/{uuid4()}"),

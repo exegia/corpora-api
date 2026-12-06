@@ -41,6 +41,7 @@ def history_fixture(monkeypatch):
     monkeypatch.setattr(history, "CreationRPC", RPC)
     monkeypatch.setattr(history, "require_creation_config", lambda: None)
     monkeypatch.setattr(app_module, "verify_user_token", lambda _: claims)
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
     return corpus, claims, page, calls
 
 

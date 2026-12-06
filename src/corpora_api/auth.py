@@ -28,7 +28,7 @@ class SessionCheckUnavailable(Exception):
 def ingest_session_active(token: str) -> bool:
     """Check a verified user's live session without a service credential.
 
-    The session RPC was introduced for ingestion and also guards draft requests.
+    The ingestion session RPC checks admission for all signed-in API requests.
     """
     project_ref = os.getenv("PROJECT_REF")
     url = os.getenv("SUPABASE_URL") or (f"https://{project_ref}.supabase.co" if project_ref else "")

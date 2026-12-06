@@ -17,6 +17,7 @@ def test_cusx_discovery_requires_verified_source_quote(monkeypatch):
     actor, project, discovery_id = uuid4(), uuid4(), uuid4()
     claims = {"sub": str(actor), "session_id": str(uuid4()), "exp": int(time.time()) + 3600}
     monkeypatch.setattr(app_module, "verify_user_token", lambda _: claims)
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
     calls = []
 
     def rpc(name, _params):

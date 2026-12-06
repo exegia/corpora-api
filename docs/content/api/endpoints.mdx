@@ -7,7 +7,7 @@ All paths below start with `https://api.exegia.co`. Click an operation to see it
 
 ## Availability
 
-The `/corpora` routes support the corpus lifecycle, node and manifest edits, version restore, and direct read-only sharing. Project linking verifies Text-Fabric passages, a bounded subset of EPUB CFI ranges, and complete-word PDF selections with matching text and geometry. Unsupported selections remain unresolved. AI routes have separate configuration and ongoing migration work.
+The `/corpora` routes support the corpus lifecycle, node and manifest edits, version restore, and direct read-only sharing. Project linking verifies Text-Fabric passages, a bounded subset of EPUB CFI ranges, and complete-word PDF selections with matching text and geometry. Unsupported selections remain unresolved. Working drafts, threads, suggestions and change history require an active user session. The reserved chat operation returns 501 for a well-formed authenticated request.
 
 The capability flags are limited: `hub_writable` refers to legacy storage, not the newer corpus lifecycle. For a protected action, check its documented requirements and actual response.
 
@@ -134,6 +134,14 @@ Doc4CF checks the imported context against the corpus inventory before rendering
 | [POST Decide Reference](/api/decide_reference_v1_projects__project_id__references__reference_id___action__post) | `/v1/projects/{project_id}/references/{reference_id}/{action}` | User |
 | [POST Map Browser Selection](/api/map_browser_selection_v1_projects__project_id__browser_selection_post) | `/v1/projects/{project_id}/browser-selection` | User |
 | [POST Retrieve Selection](/api/retrieve_selection_v1_projects__project_id__references__reference_id__retrieve_post) | `/v1/projects/{project_id}/references/{reference_id}/retrieve` | User |
+| [GET List Project Corpora](/api/list_project_corpora_v1_projects__project_id__corpora_get) | `/v1/projects/{project_id}/corpora` | User |
+| [DELETE Unlink Project Corpus](/api/unlink_project_corpus_v1_projects__project_id__corpora__corpus_id__delete) | `/v1/projects/{project_id}/corpora/{corpus_id}` | User |
+| [PUT Link Project Corpus](/api/link_project_corpus_v1_projects__project_id__corpora__corpus_id__put) | `/v1/projects/{project_id}/corpora/{corpus_id}` | User |
+| [POST Register Discovery](/api/register_discovery_v1_projects__project_id__discoveries_post) | `/v1/projects/{project_id}/discoveries` | User |
+| [GET Discovery History](/api/discovery_history_v1_projects__project_id__discoveries__discovery_id__get) | `/v1/projects/{project_id}/discoveries/{discovery_id}` | User |
+| [POST Decide Discovery](/api/decide_discovery_v1_projects__project_id__discoveries__discovery_id___action__post) | `/v1/projects/{project_id}/discoveries/{discovery_id}/{action}` | User |
+| [POST Import References](/api/import_references_v1_projects__project_id__references_import_post) | `/v1/projects/{project_id}/references/import` | User |
+| [POST Preview Reference Import](/api/preview_reference_import_v1_projects__project_id__references_import_preview_post) | `/v1/projects/{project_id}/references/import-preview` | User |
 
 ### References and AI
 

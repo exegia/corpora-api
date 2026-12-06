@@ -26,6 +26,7 @@ def configured(monkeypatch):
         monkeypatch.setenv(key, value)
     claims = {"sub": str(uuid4()), "session_id": str(uuid4()), "exp": int(time.time()) + 3600}
     monkeypatch.setattr(app_module, "verify_user_token", lambda _: claims)
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
     return uuid4(), uuid4()
 
 
