@@ -40,6 +40,9 @@ resolve, approve, publish, retrieve and export operations accept this range.
 Mapping itself does not save or publish anything. Publication remains visible only
 within the project and never grants corpus access.
 
+<Accordions>
+<Accordion title="How the server verifies a selection">
+
 The server loads the authorized, digest-verified archive and checks **every captured
 reading text node**, in order, against the `beautifulsoup-html.parser/v1` source
 tree. Paths count all children from the document root, including comments and
@@ -49,6 +52,9 @@ text is that source stream, which may differ from visual browser whitespace.
 Browser UTF-16 offsets are converted to Unicode scalars; an offset inside a
 surrogate pair is rejected. Parser and Python versions are retained in the locator.
 
+</Accordion>
+</Accordions>
+
 | Result | Meaning |
 | --- | --- |
 | `200` | Exact mapping; response is `no-store`. |
@@ -57,6 +63,9 @@ surrogate pair is rejected. Parser and Python versions are retained in the locat
 | `409` | The captured corpus revision is no longer current. Reload and recapture. |
 | `422` | Invalid capture, changed/repaired DOM paths, excluded endpoints, empty/reversed range or unsupported asset. Recapture from the source document; the server never guesses a replacement. |
 | `503` | Storage, integrity, authorization service or worker unavailable. |
+
+<Accordions>
+<Accordion title="Capture limits and supported documents">
 
 The capture is limited to 350,000 encoded JSON bytes, 10,000 text nodes and path
 depth 128. The HTML asset is limited to 350,000 bytes and selected text to 32,768
@@ -68,3 +77,6 @@ exceeded. Render source HTML in an isolated reader; do not execute untrusted
 source scripts. Reader wrappers, dynamic DOM changes and browser tree repairs
 that differ from the pinned parser are deliberately rejected. This operation does
 not map arbitrary webpages, rendered Text-Fabric views, PDF layers or EPUB CFIs.
+
+</Accordion>
+</Accordions>

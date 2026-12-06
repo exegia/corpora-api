@@ -1,19 +1,61 @@
 ---
 title: Corpora documentation
-description: Learn how to check, store, and read text with Corpora
+description: Convert source documents, check a corpus, and read its text locally or over HTTP.
 ---
 
-A **corpus** is a collection of texts. Corpora helps apps check those texts, turn documents into structured data, and read stored collections.
+<div className="guide-start">
+<section>
 
 ## Choose a starting point
 
-| You want to… | Start here |
-| --- | --- |
-| Send your first request | [API quickstart](/api/getting-started) |
-| Understand what the API can do | [API guide](/api) |
-| Find an endpoint and its fields | [Endpoint directory](/api/endpoints) |
-| Convert or check texts in your terminal | [CLI](/cli) |
-| Understand the engine behind the API | [Corpora Core](/core) |
-| Test safely and clean up | [QA testing](/core/qa-testing) |
+<Cards className="guide-routes">
+  <Card href="/cli" title="CLI" description="Install the terminal tools and validate your first archive." />
+  <Card href="/api" title="API guide" description="Send a request and inspect its response." />
+  <Card href="/core" title="Corpora Core" description="Read passages, inspect nodes, and prepare a working draft." />
+  <Card href="/mcp-tools" title="MCP Tools" description="Connect a client to checks, private reports, or docs search." />
+</Cards>
 
-The API is at `https://api.exegia.co/v1`. This website explains it; it does not store your corpus.
+</section>
+<section>
+
+## Explore a corpus
+
+<div className="corpus-specimen">
+
+<span className="specimen-file">tiny.corpus</span>
+
+<Tabs items={["Passage", "Nodes", "Manifest"]}>
+<Tab value="Passage">
+
+Select a word to inspect its stored text.
+
+<PassageInspector words={["In ", "the ", "gap ", "and ", "out."]} />
+
+</Tab>
+<Tab value="Nodes">
+
+In section `Mini`, book node 6 spans word slots 1 through 5. Read its features in the [local CLI](/cli#show):
+
+```bash
+corpora show tiny.corpus --node 6 --json
+```
+
+</Tab>
+<Tab value="Manifest">
+
+```yaml
+name: Tiny
+version: "1.0"
+format: corpus
+```
+
+</Tab>
+</Tabs>
+
+[Download the example archive](/fixtures/tiny.corpus)
+
+</div>
+</section>
+</div>
+
+[Send your first request](/api/getting-started) · [Browse the endpoint directory](/api/endpoints) · [Test and clean up](/core/qa-testing)
