@@ -156,7 +156,7 @@ retire temporary accounts/sessions, and remove only run-specific credential file
 Keep sanitized evidence and report incomplete cleanup. Preserve production audit
 history and permanent server configuration. See [QA testing](https://docs.exegia.co/core/qa-testing).
 
-Fresh local Supabase setup uses the [bootstrap guide](https://github.com/exegia/corpora-api/blob/dev/supabase/bootstrap/README.md):
+Fresh local Supabase setup uses the [bootstrap guide](https://github.com/exegia/corpora-db/blob/dev/supabase/bootstrap/README.md):
 apply its guarded baseline only to an empty disposable project, use the documented
 ordered sync for later migrations, and explicitly enable RLS in new migrations.
 The baseline must never be applied to the existing hosted database. Upgrade that
@@ -169,3 +169,5 @@ legacy `20261115042900` draft registry.
 The Thread persistence workflow runs the draft and thread lifecycle tests with a
 fresh local Supabase stack, including owner isolation, message retries, restart
 and session revocation. Its setup uses the reviewed baseline and forward migrations.
+
+Database migrations and fresh-install tooling live in [corpora-db](https://github.com/exegia/corpora-db). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI uses read-only GitHub App access to that repository on same-repository PRs.

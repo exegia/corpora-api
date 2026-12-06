@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from db_migrations import db_migration
 from fastapi.testclient import TestClient
 
 from corpora_api.app import app
@@ -78,8 +79,6 @@ def test_user_isolation_and_retry(monkeypatch):
     assert urlparse(dsn).hostname in {"localhost", "127.0.0.1", "::1"}
     anon, service = os.environ["ANON_KEY"], os.environ["SERVICE_ROLE_KEY"]
     admin_headers = {"apikey": service, "Authorization": f"Bearer {service}"}
-    root = Path(__file__).resolve().parents[2]
-    migrations = root / "supabase/migrations"
     monkeypatch.setenv("SUPABASE_URL", url)
     monkeypatch.setenv("SUPABASE_INGEST_API_KEY", os.environ["PUBLISHABLE_KEY"])
     monkeypatch.setenv("SUPABASE_JOBS_BUCKET", "conversion-jobs")
@@ -92,9 +91,9 @@ def test_user_isolation_and_retry(monkeypatch):
             "select exists(select 1 from storage.buckets where id='conversion-jobs')"
         ).fetchone()[0]
         db.execute(Path(os.environ["CORPORA_TEST_JOBS_SCHEMA"]).read_text())
-        db.execute(next(migrations.glob("*ingest_request_reservations.sql")).read_text())
-        db.execute(next(migrations.glob("*ingest_user_access.sql")).read_text())
-        db.execute(next(migrations.glob("*ingest_require_active_session.sql")).read_text())
+        db.execute(db_migration("*ingest_request_reservations.sql").read_text())
+        db.execute(db_migration("*ingest_user_access.sql").read_text())
+        db.execute(db_migration("*ingest_require_active_session.sql").read_text())
         db.execute(
             "grant select, insert on public.conversion_jobs, public.corpora_ingest_requests to anon"
         )

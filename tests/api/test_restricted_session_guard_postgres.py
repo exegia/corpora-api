@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from db_migrations import db_migration
 from fastapi import HTTPException
 
 from corpora_api.corpus_hub_provision import VerifiedPrivateRepository
@@ -39,10 +40,9 @@ pytestmark = pytest.mark.skipif(
 def test_session_lock_without_api_session_write_privilege(monkeypatch):
     psycopg = pytest.importorskip("psycopg")
     binaries = Path(os.environ["CORPORA_TEST_POSTGRES_BIN"])
-    migrations = Path(__file__).resolve().parents[2] / "supabase/migrations"
-    migration = next(migrations.glob("*_restricted_session_guard.sql"))
-    admission_migration = next(migrations.glob("*_restricted_provision_admission.sql"))
-    outcome_migration = next(migrations.glob("*_restricted_provision_outcomes.sql"))
+    migration = db_migration("*_restricted_session_guard.sql")
+    admission_migration = db_migration("*_restricted_provision_admission.sql")
+    outcome_migration = db_migration("*_restricted_provision_outcomes.sql")
     monkeypatch.setenv("HF_CORPUS_ORGANIZATION", "fixture")
     with tempfile.TemporaryDirectory(prefix="corpora-session-guard-", dir="/tmp") as tmp:
         cluster = Path(tmp) / "data"
@@ -104,7 +104,7 @@ def test_session_lock_without_api_session_write_privilege(monkeypatch):
                 ).fetchone()[0]
                 db.execute(migration.read_text())
                 for suffix in ("corpus_metadata_registry", "corpus_content_versions"):
-                    db.execute(next(migrations.glob(f"*_{suffix}.sql")).read_text())
+                    db.execute(db_migration(f"*_{suffix}.sql").read_text())
                 db.execute(admission_migration.read_text())
                 db.execute(outcome_migration.read_text())
                 for function in (

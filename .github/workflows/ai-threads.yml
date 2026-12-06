@@ -6,7 +6,8 @@ on:
       - 'src/corpora_api/threads.py'
       - 'src/corpora_api/thread_store.py'
       - 'src/corpora_api/ai_validation.py'
-      - 'supabase/migrations/*owned_ai_threads.sql'
+      - '.corpora-db-revision'
+      - 'tests/api/db_migrations.py'
       - 'tests/api/test_draft_registry_supabase.py'
 
 permissions:
@@ -14,10 +15,39 @@ permissions:
 
 jobs:
   lifecycle:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read pinned database revision
+        id: db
+        run: |
+          revision=$(cat .corpora-db-revision)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: db-token
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          owner: exegia
+          repositories: corpora-db
+          permission-contents: read
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: exegia/corpora-db
+          ref: ${{ steps.db.outputs.revision }}
+          token: ${{ steps.db-token.outputs.token }}
+          path: db-fixture
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/prepare_fresh_supabase.py
+            /scripts/initialize_fresh_supabase.py
+            /supabase/migrations/*.sql
+      - name: Keep only the database test fixture
+        run: rm -rf db-fixture/.git
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - name: Install Supabase CLI
         working-directory: ${{ runner.temp }}
@@ -29,12 +59,13 @@ jobs:
           echo "$RUNNER_TEMP/supabase-bin" >> "$GITHUB_PATH"
       - name: Verify owner, retry, restart and sign-out on a fresh database
         env:
+          CORPORA_DB_ROOT: ${{ github.workspace }}/db-fixture
           CORPORA_TEST_DRAFT_REGISTRY: '1'
           CORPORA_TEST_DRAFT_REGISTRY_WORKDIR: ${{ runner.temp }}/thread-db
         run: |
           mkdir -p "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR"
           supabase init --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR"
-          uv run --locked python scripts/prepare_fresh_supabase.py --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR" --native
+          uv run --locked python db-fixture/scripts/prepare_fresh_supabase.py --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR" --native
           supabase start --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR" > /dev/null
-          uv run --locked --with 'psycopg[binary]==3.3.9' python scripts/initialize_fresh_supabase.py --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR"
+          uv run --locked --with 'psycopg[binary]==3.3.9' python db-fixture/scripts/initialize_fresh_supabase.py --workdir "$CORPORA_TEST_DRAFT_REGISTRY_WORKDIR"
           uv run --locked --with 'psycopg[binary]==3.3.9' python -m pytest -q tests/api/test_draft_registry_supabase.py
