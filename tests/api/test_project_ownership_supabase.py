@@ -336,6 +336,7 @@ def test_project_owner_is_authenticated_and_cannot_be_forged(with_restrictive_po
             )
             for key, value in {
                 "SUPABASE_URL": url,
+                "SUPABASE_INGEST_API_KEY": os.environ["PUBLISHABLE_KEY"],
                 "SUPABASE_SERVICE_ROLE_KEY": service,
                 "SUPABASE_JWKS_URL": url + "/auth/v1/.well-known/jwks.json",
                 "SUPABASE_JWT_ISSUER": url + "/auth/v1",

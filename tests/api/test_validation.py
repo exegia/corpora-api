@@ -22,6 +22,7 @@ def user_auth(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         return {"sub": "user-1"}
 
     monkeypatch.setattr("corpora_api.app.verify_user_token", verify)
+    monkeypatch.setattr("corpora_api.app.ingest_session_active", lambda _: True)
     return {"Authorization": "Bearer user-access-token"}
 
 

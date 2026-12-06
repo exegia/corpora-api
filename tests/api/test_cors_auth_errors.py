@@ -104,6 +104,7 @@ def test_preflight_is_unchanged(client):
 def test_authenticated_request_still_succeeds_with_cors(client, monkeypatch):
     claims = {"sub": str(uuid4()), "session_id": str(uuid4()), "exp": int(time.time()) + 3600}
     monkeypatch.setattr(app_module, "verify_user_token", lambda _: claims)
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
     monkeypatch.setattr(corpora.CreationRPC, "call", lambda *_: {"status": "list", "rows": []})
     response = client.get(
         PROJECT_CORPORA, headers={"Origin": ALLOWED, "Authorization": "Bearer valid"}

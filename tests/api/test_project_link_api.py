@@ -3,12 +3,18 @@ import json
 import time
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from test_project_link_models import sample
 
 from corpora_api import project_link_api as links
 
 app_module = importlib.import_module("corpora_api.app")
+
+
+@pytest.fixture(autouse=True)
+def active_session(monkeypatch):
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
 
 
 def test_reference_routes_use_session_and_validate_receipts(monkeypatch):

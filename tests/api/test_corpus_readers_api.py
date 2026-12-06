@@ -16,6 +16,7 @@ def context(monkeypatch):
     actor, session, corpus, user = (uuid4() for _ in range(4))
     claims = {"sub": str(actor), "session_id": str(session), "exp": int(time.time()) + 3600}
     monkeypatch.setattr(app_module, "verify_user_token", lambda _: claims)
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
     return TestClient(app_module.app), corpus, user, claims
 
 

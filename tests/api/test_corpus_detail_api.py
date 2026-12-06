@@ -91,6 +91,7 @@ def fixture(monkeypatch, tmp_path):
 
     monkeypatch.setattr(access.CreationRPC, "call", rpc)
     monkeypatch.setattr(app_module, "verify_user_token", verify)
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
     monkeypatch.setattr(
         detail, "hub_reader", DeadlineCorpusHubReader(lambda: httpx.MockTransport(hub))
     )

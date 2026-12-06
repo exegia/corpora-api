@@ -32,6 +32,7 @@ def test_job_scope_through_local_auth_postgrest_and_storage(tmp_path, monkeypatc
     anon, service = os.environ["ANON_KEY"], os.environ["SERVICE_ROLE_KEY"]
     bucket, job = "scope-test-" + uuid4().hex, str(uuid4())
     monkeypatch.setenv("SUPABASE_URL", url)
+    monkeypatch.setenv("SUPABASE_INGEST_API_KEY", os.environ["PUBLISHABLE_KEY"])
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", service)
     monkeypatch.setenv("SUPABASE_JOBS_BUCKET", bucket)
     monkeypatch.setenv("SUPABASE_JWKS_URL", url + "/auth/v1/.well-known/jwks.json")

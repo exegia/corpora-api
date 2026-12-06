@@ -141,6 +141,7 @@ def test_publish_and_delete_routes_require_user_and_never_accept_paths(
     monkeypatch.setattr(app_module, "validator", FakeValidator())
     monkeypatch.setattr(app_module, "corpus_storage", FakeStorage())
     monkeypatch.setattr(app_module, "verify_user_token", verify)
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
 
     with TestClient(app) as client:
         unauthorized = client.post("/v1/storage", json={"job_id": JOB})
@@ -186,6 +187,7 @@ def test_invalid_artifact_is_not_published(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(app_module, "validator", FakeValidator())
     monkeypatch.setattr(app_module, "corpus_storage", FakeStorage())
     monkeypatch.setattr(app_module, "verify_user_token", lambda _token: {"sub": ALICE})
+    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
 
     with TestClient(app) as client:
         response = client.post(
