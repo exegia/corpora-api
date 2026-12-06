@@ -47,9 +47,10 @@ corpora --help
 | [`rex`](#rex) | Run commands in Rex panes and tabs |
 | [`schema`](#schema-and-reconcile) / [`reconcile`](#schema-and-reconcile) | Find what a conversion lost compared with its source |
 | [`references`](#references) | Select, link and retrieve exact passages offline |
+| [`doc4cf`](#doc4cf) | Generate reports from a local Text-Fabric bundle |
 | [`sidecar`](#sidecar) | Run EPUB jobs for the desktop app |
 
-Every command takes `-h` / `--help`. This page describes the `dev` branch, which arrives with the next Homebrew release. The current release (2.2.0) still has the older `convert` (which writes `.corpus` archives), `validate` and `library`, and has no `show`, `tui` or `rex`. The next release also stops installing the `corpora-api` and `cf-mcp` commands.
+These commands ship in [Corpora CLI v3.0.0](https://github.com/exegia/homebrew-corpora/releases/tag/v3.0.0). Use `corpora COMMAND --help` for command-specific options.
 
 ## convert
 
@@ -200,6 +201,14 @@ corpora references retrieve target.json --snapshot target-snapshot.json
 | `select` | `--snapshot` (required), then `--quote` **or** `--start`/`--end`, and `-o` |
 | `create` | `--source`, `--target`, `--source-snapshot`, `--creator` (required); `--target-snapshot`, `--relationship` (default `core:related`), `-o` |
 
+## doc4cf
+
+```bash
+corpora doc4cf inventory book-tf -o inventory
+```
+
+Install `corpora-doc4cf` on your path or set `CORPORA_DOC4CF_BIN`. For the hosted equivalent, use [Doc4CF reports](/api/endpoints#checks-and-conversion): send a signed-in user's token and JSON containing `operation` and `archive_base64` to `POST /v1/doc4cf/reports`. The response includes the report's `cache_key`, `source_digest`, and base64-encoded archive.
+
 ## sidecar
 
 For the desktop app, not for typing by hand. It serves EPUB jobs as newline-delimited JSON on stdin/stdout.
@@ -209,6 +218,51 @@ corpora sidecar --protocol 1
 ```
 
 Job options are `repair` and `max_slots`, with the same meaning and defaults as `convert`. See the [protocol](https://github.com/exegia/homebrew-corpora/blob/dev/docs/sidecar-protocol-v1.md).
+
+## Run the same operations over HTTP
+
+The commands above run locally. To use the hosted API from a shell, send the file or corpus UUID explicitly. The examples use the [five-word tutorial archive](https://docs.exegia.co/fixtures/tiny.corpus).
+
+| Task | Local command | Hosted endpoint and credential |
+| --- | --- | --- |
+| Validate an archive | `corpora validate tiny.corpus --json` | `POST /v1/validate` with multipart field `file` and a signed-in user's token |
+| Read one passage | `corpora show tiny.corpus --ref Mini --limit 1 --json` | `GET /v1/corpora/{corpus_id}/content?ref=Mini&limit=1` after import. Send a user token for a private corpus |
+| Convert TEI | `corpora convert edition.xml -o edition-tf -- --choice edited` | `POST /v1/conversions/tei-to-tf?choice=edited` with multipart field `file` and a trusted service token |
+
+**Validate.** Set `USER_TOKEN` to your signed-in user's access token. HTTP 200 carries the verdict. The local CLI exits 1 for an invalid corpus.
+
+```bash
+curl --fail-with-body -sS https://api.exegia.co/v1/validate \
+  -H "Authorization: Bearer $USER_TOKEN" -F 'file=@tiny.corpus' |
+  jq '{path,valid,reasons}'
+```
+
+```json
+{"path":"tiny.corpus","valid":true,"reasons":[]}
+```
+
+**Read.** Set `CORPUS_ID` to the managed corpus containing that archive. This request takes no body. The selected response fields show the first passage.
+
+```bash
+curl --fail-with-body -sS \
+  "https://api.exegia.co/v1/corpora/$CORPUS_ID/content?ref=Mini&limit=1" \
+  -H "Authorization: Bearer $USER_TOKEN" | jq '{total,text:.passages[0].text}'
+```
+
+```json
+{"total":1,"text":"In the gap and out."}
+```
+
+**Convert TEI.** From a trusted service environment, send the TEI file and write the **HTTP 200 ZIP response** to disk. The response headers include `X-Conversion-Status`, `X-Source-SHA256`, and `X-Artifact-SHA256`.
+
+```bash
+curl --fail -sS -D edition.headers -o edition.zip \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -F 'file=@edition.xml' \
+  'https://api.exegia.co/v1/conversions/tei-to-tf?choice=edited'
+```
+
+The existing unversioned `/convert` service has its own contract. [Hosted endpoint directory](/api/endpoints) · [Core request and response examples](/core)
+
 
 ## Exit codes
 

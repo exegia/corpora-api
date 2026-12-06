@@ -196,6 +196,7 @@ def test_api_checks_project_access_before_loading_and_preserves_identity(monkeyp
     project, actor, session = uuid4(), uuid4(), uuid4()
     claims = {"sub": str(actor), "session_id": str(session), "exp": int(time.time()) + 3600}
     monkeypatch.setattr(app, "verify_user_token", lambda _: claims)
+    monkeypatch.setattr(app, "ingest_session_active", lambda _: True)
     calls = []
     admitted = {"status": "ok"}
 
