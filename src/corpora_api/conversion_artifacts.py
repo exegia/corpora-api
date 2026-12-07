@@ -13,7 +13,6 @@ import httpx
 
 from corpora_api.validation import MAX_VALIDATION_ARCHIVE_BYTES
 
-_ARCHIVE_SUFFIXES = (".corpus", ".cusx")
 _SLUG_PART = re.compile(r"[^a-z0-9]+")
 
 
@@ -55,12 +54,12 @@ def _decode_validation(value: Any) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def _result_filename(row: dict[str, Any], job_id: str, suffix: str) -> str:
+def _result_filename(row: dict[str, Any], job_id: str) -> str:
     title = str(row.get("display_name") or row.get("name") or "")
     stem = _SLUG_PART.sub("-", title.strip().lower()).strip("-")
     if not stem:
         stem = _SLUG_PART.sub("-", job_id.lower()).strip("-") or job_id
-    return f"{stem[:240].rstrip('-') or job_id}{suffix}"
+    return f"{stem[:240].rstrip('-') or job_id}.corpus"
 
 
 class ConversionArtifactStore:
@@ -158,18 +157,13 @@ class ConversionArtifactStore:
         result_key = row.get("result_key")
         if not isinstance(result_key, str):
             raise ConversionArtifactInvalid("Conversion job has no archive result")
-        suffix = next(
-            (
-                suffix
-                for suffix in _ARCHIVE_SUFFIXES
-                if result_key == f"conversion-jobs/{job}{suffix}"
-            ),
-            None,
-        )
-        if suffix is None:
+        if (
+            row.get("output_format") not in (None, "corpus")
+            or result_key != f"conversion-jobs/{job}.corpus"
+        ):
             raise ConversionArtifactInvalid("Conversion job result is not a publishable archive")
 
-        result_filename = filename or _result_filename(row, job, suffix)
+        result_filename = filename or _result_filename(row, job)
         if (
             not result_filename
             or len(result_filename.encode("utf-8")) > 255
@@ -177,9 +171,9 @@ class ConversionArtifactStore:
             or "/" in result_filename
             or "\\" in result_filename
             or any(ord(char) < 32 for char in result_filename)
-            or not result_filename.endswith(suffix)
+            or not result_filename.endswith(".corpus")
         ):
-            raise ConversionArtifactInvalid("Provide a plain .corpus or .cusx filename")
+            raise ConversionArtifactInvalid("Provide a plain .corpus filename")
 
         archive = self._download(self._object_url(url, bucket, result_key), key)
         return result_filename, archive

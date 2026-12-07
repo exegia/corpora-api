@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
 
-from corpora_linking.models import EpubLocator, PdfLocator, StructuralLocator, TextLocator
+from corpora_linking.models import EpubLocator, PdfLocator, StructuralLocator
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
@@ -14,7 +14,7 @@ from corpora_api.auth import require_user
 from corpora_api.corpus_creation import _session
 from corpora_api.project_document import retrieve_document
 from corpora_api.project_link_api import _call, _status
-from corpora_api.project_link_models import LinkDecision, LinkEndpoint
+from corpora_api.project_link_models import ActiveLinkEndpoint, LinkDecision, LinkEndpoint
 from corpora_api.references import reference as resolve_corpus_reference
 
 router = APIRouter(prefix="/v1/projects", tags=["Project discoveries"])
@@ -42,7 +42,7 @@ class DiscoveryEvidence(BaseModel):
 class DiscoveryRegistration(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID
-    source: LinkEndpoint
+    source: ActiveLinkEndpoint
     quote: str = Field(min_length=1, max_length=16000)
     cited_name: str = Field(min_length=1, max_length=1000)
     reason: str = Field(min_length=1, max_length=2000)
@@ -95,8 +95,6 @@ async def _source_text(claims: dict, endpoint: LinkEndpoint) -> str:
         return await retrieve_document(claims, endpoint, "epub")
     if isinstance(locator, PdfLocator):
         return await retrieve_document(claims, endpoint, "pdf")
-    if isinstance(locator, TextLocator):
-        return await retrieve_document(claims, endpoint, "cusx")
     raise HTTPException(422, "This source selection cannot yet be verified")
 
 
@@ -147,22 +145,14 @@ async def register_discovery(
     return _receipt(value, project_id, body.id, 1)
 
 
-@router.get("/{project_id}/discoveries/{discovery_id}", response_model=DiscoveryHistory)
-async def discovery_history(
-    project_id: UUID,
-    discovery_id: UUID,
-    request: Request,
-    response: Response,
-    before: int | None = Query(default=None, ge=1),
-    limit: int = Query(default=10, ge=1, le=10),
-    _user: str = Depends(require_user),
+async def _history(
+    claims: dict, project_id: UUID, discovery_id: UUID, before: int | None, limit: int
 ) -> DiscoveryHistory:
-    """Read the history with project and source-corpus access."""
     value = await run_in_threadpool(
         _call,
         "corpora_project_discovery_history",
         {
-            **_session(request.state.user_claims),
+            **_session(claims),
             "p_project": str(project_id),
             "p_discovery": str(discovery_id),
             "p_before": before,
@@ -195,6 +185,21 @@ async def discovery_history(
         )
     except (ValueError, TypeError, KeyError):
         raise HTTPException(503, "Project discovery is unavailable") from None
+    return result
+
+
+@router.get("/{project_id}/discoveries/{discovery_id}", response_model=DiscoveryHistory)
+async def discovery_history(
+    project_id: UUID,
+    discovery_id: UUID,
+    request: Request,
+    response: Response,
+    before: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=10, ge=1, le=10),
+    _user: str = Depends(require_user),
+) -> DiscoveryHistory:
+    """Read the history with project and source-corpus access."""
+    result = await _history(request.state.user_claims, project_id, discovery_id, before, limit)
     response.headers["Cache-Control"] = "no-store"
     return result
 
@@ -210,6 +215,16 @@ async def decide_discovery(
     _user: str = Depends(require_user),
 ) -> DiscoveryReceipt:
     """Record an owner or superadmin review decision."""
+    if action == "accept":
+        history = await _history(request.state.user_claims, project_id, discovery_id, None, 1)
+        if not history.revisions or history.revisions[0].version != body.expected_version:
+            raise HTTPException(409, "Discovery version changed")
+        try:
+            ActiveLinkEndpoint.model_validate(
+                history.revisions[0].evidence.source.model_dump(mode="json")
+            )
+        except ValueError:
+            raise HTTPException(422, "Discovery source is unsupported") from None
     value = await run_in_threadpool(
         _call,
         "corpora_decide_project_discovery",

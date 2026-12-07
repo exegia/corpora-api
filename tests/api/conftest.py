@@ -1,10 +1,10 @@
 """Shared setup for integration suites that create their own empty local schema."""
 
 import os
-from pathlib import Path
 from urllib.parse import urlparse
 
 import pytest
+from db_migrations import db_migration
 
 
 @pytest.fixture
@@ -13,10 +13,7 @@ def local_session_rpc():
     psycopg = pytest.importorskip("psycopg")
     dsn = os.environ["DB_URL"]
     assert urlparse(dsn).hostname in {"localhost", "127.0.0.1", "::1"}
-    migration = (
-        Path(__file__).resolve().parents[2]
-        / "supabase/migrations/20261116182153_ingest_require_active_session.sql"
-    )
+    migration = db_migration("20261116182153_ingest_require_active_session.sql")
     predicate, separator, _ = migration.read_text().partition("-- Existing policies")
     assert separator
     with psycopg.connect(dsn, autocommit=True) as db:

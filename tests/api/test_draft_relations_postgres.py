@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from db_migrations import db_migration
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("CORPORA_TEST_POSTGRES_BIN"),
@@ -51,11 +52,7 @@ def test_private_draft_relations_are_hidden_and_legacy_relations_still_work():
                 db.execute("CREATE TABLE auth.users(id uuid PRIMARY KEY)")
                 db.execute("INSERT INTO auth.users VALUES (%s),(%s)", (owner, other))
                 db.execute("INSERT INTO public.users VALUES (%s),(%s)", (owner, other))
-                db.execute(
-                    (
-                        root / "supabase/migrations/20261115042900_legacy_ai_draft_registry.sql"
-                    ).read_text()
-                )
+                db.execute(db_migration("20261115042900_legacy_ai_draft_registry.sql").read_text())
                 db.execute(
                     "INSERT INTO public.corpus_documents(id,name,source,path) "
                     "VALUES (%s,'legacy','upload','legacy')",

@@ -3,8 +3,6 @@ title: QA testing and cleanup
 description: Test with disposable data, prove the result, and remove temporary access
 ---
 
-**QA means checking that the product does what it promises.** A good test records what happened and leaves no reusable test password or forgotten private repository behind.
-
 ## Before a test
 
 1. Record the exact API/core or desktop commit, environment URL, and scenario.
@@ -39,11 +37,33 @@ Use a separate local stack and only the migrations/configuration required by tha
 
 ## Cleanup
 
-1. **Delete the synthetic corpus through the product API.** Keep the operation ID, verify the deletion receipt, and confirm subsequent reads are denied. An administrator may separately verify that the private Hub repository is gone.
-2. **Retire temporary access.** Sign out test sessions and delete dedicated temporary Auth accounts with the environment administrator's tools. Never delete an existing user's account.
-3. **Remove local secrets.** Remove only the run's credential files, unset exported tokens, and remove temporary branch-specific hosted variables. Keep required production configuration in place.
-4. **Check what remains.** Confirm repository/account absence where applicable, stop the dedicated local stack, and remove disposable worktrees only after preserving the intended source changes.
-5. **Keep a sanitized receipt.** Record pass/fail assertions and cleanup outcomes. Name anything that could not be cleaned up so it can be investigated.
+<Steps>
+<Step>
+
+**Delete the synthetic corpus through the product API.** Keep the operation ID, verify the deletion receipt, and confirm subsequent reads are denied. An administrator may separately verify that the private Hub repository is gone.
+
+</Step>
+<Step>
+
+**Retire temporary access.** Sign out test sessions and delete dedicated temporary Auth accounts with the environment administrator's tools. Never delete an existing user's account.
+
+</Step>
+<Step>
+
+**Remove local secrets.** Remove only the run's credential files, unset exported tokens, and remove temporary branch-specific hosted variables. Keep required production configuration in place.
+
+</Step>
+<Step>
+
+**Check what remains.** Confirm repository/account absence where applicable, stop the dedicated local stack, and remove disposable worktrees only after preserving the intended source changes.
+
+</Step>
+<Step>
+
+**Keep a sanitized receipt.** Record pass/fail assertions and cleanup outcomes. Name anything that could not be cleaned up so it can be investigated.
+
+</Step>
+</Steps>
 
 Corpus deletion retains audit history and a tombstone. **Do not disable audit triggers or erase production history as a routine cleanup step.** If a test requires database teardown, prefer destroying its disposable local database. Any exceptional hosted fixture erasure needs a separately reviewed, exact-ID administrative procedure; it is not an API client instruction.
 

@@ -1,21 +1,82 @@
 ---
 title: MCP Tools
-description: Use Corpora checks in an MCP client and search this documentation
+description: Connect an MCP client to documentation search, source checks, or your private Doc4CF reports.
 ---
 
-The FastMCP server exposes four core-backed tools at `https://api.exegia.co/v1/mcp/`:
+## Connect a client
 
-| Tool | Result |
-| --- | --- |
-| `check_xml_structure` | Source-hashed XML diagnostics |
-| `check_tei_purpose` | TEI date and identifier policy report |
-| `detect_text_language` | Language and dictionary selection evidence |
-| `check_text_spelling` | Dictionary-backed spelling findings |
+Use an MCP client that supports **Streamable HTTP**. Add a remote server in its settings, choose a URL below, then reconnect and list its tools. The hosted servers need no local Corpora installation.
 
-Clients must send `Authorization: Bearer <token>` when `CORPORA_API_TOKEN` is configured on the hosted service. Conversion uploads use the REST endpoints because they return binary ZIP bundles.
+<Tabs items={["Docs search", "Source checks", "Private reports"]}>
+<Tab value="Docs search">
 
-The separate documentation MCP endpoint at `https://docs.exegia.co/mcp` exposes `search`, `get_page`, and `list_pages`. It reads these docs and does not run core checks.
+**URL** `https://docs.exegia.co/mcp`
+
+**Credential** None.
+
+Use `list_pages` to browse the guides, `search` to find a topic, or `get_page` to read a result. Try asking your client to find the CLI installation guide.
+
+</Tab>
+<Tab value="Source checks">
+
+**URL** `https://api.exegia.co/v1/mcp/`
+
+**Credential** Supply the hosted service token through your trusted client's secret settings as an `Authorization: Bearer` header.
+
+Select `check_xml_structure` and try these tool arguments:
+
+```json
+{"text":"<p>In the gap and out.</p>","source_id":"example.xml"}
+```
+
+Inspect the source hash and diagnostics. Conversion uploads use the [REST operations](/api/endpoints#checks-and-conversion) to return binary ZIP bundles.
+
+</Tab>
+<Tab value="Private reports">
+
+**URL** `https://api.exegia.co/v1/doc4cf/mcp/`
+
+**Credential** Send an [active user access token](/api/authentication#user-access-token) as a bearer header.
+
+Call `create_corpus_report` with the following argument shape. Replace the placeholder with the base64 bytes of your TF ZIP.
+
+```json
+{"request":{"operation":"inventory","archive_base64":"<base64 ZIP>"}}
+```
+
+Pass the returned `cache_key` to `read_corpus_report` to retrieve that export.
+
+</Tab>
+</Tabs>
+
+## Source check tools
+
+<Accordions>
+<Accordion title="Check XML structure and TEI policy">
+
+`check_xml_structure(text, source_id)` locates XML errors. `check_tei_purpose` accepts the same source plus optional `expected_document_id` and `allow_no_namespace` for TEI date and identifier checks.
+
+</Accordion>
+<Accordion title="Detect language and check spelling">
+
+Pass `text` and an optional `locale` to `detect_text_language`. For dictionary findings, use `check_text_spelling` with the same inputs and an optional `role` (default `corpus`). The report preserves the supplied text.
+
+</Accordion>
+<Accordion title="Inspect a Text-Fabric ZIP">
+
+Pass the base64 ZIP in `archive_base64` to `check_text_fabric_archive` for bounded static WARP diagnostics. The `text_fabric_checker` prompt guides a host through that check. For real loader acceptance, [validate the corpus](/core#validate-an-archive).
+
+</Accordion>
+</Accordions>
 
 ## Private Doc4CF reports
 
-Connect an MCP client to `/v1/doc4cf/mcp/` with an active Supabase user bearer token. Use `create_corpus_report` to import a TF ZIP and `read_corpus_report` to retrieve the saved export. HTTP clients can use `POST /v1/doc4cf/reports` and `GET /v1/doc4cf/reports/{cache_key}`. Reports are stored per owner after applying the Doc4CF reports migration.
+For an HTTP client, create a report with `POST /v1/doc4cf/reports`, then retrieve it with `GET /v1/doc4cf/reports/{cache_key}`. The service stores reports per owner. [Request and response schemas](/api/endpoints#checks-and-conversion)
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Only search tools appear | The client is connected to the docs server. Choose the source checks or reports URL, then refresh its tool list. |
+| HTTP 401 | Verify the bearer type for that server. For private reports, sign in again if the session ended. |
+| A check or report returns 503 | Confirm the required Core tool, storage, and reports migration are configured for the deployment. [API debugging](/api/testing#understand-an-error) |

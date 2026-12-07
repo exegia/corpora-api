@@ -9,17 +9,16 @@ import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from db_migrations import db_migration
 from fastapi.testclient import TestClient
 from test_browser_selection import HTML
 from test_browser_selection import case as browser_case
 from test_corpus_hub_publish import real_archive
-from test_project_cusx_verify import cusx_package
 from test_project_epub_verify import epub
 from test_project_pdf_verify import case as pdf_case
 from test_project_pdf_verify import pdf
@@ -55,7 +54,6 @@ def test_creation_sessions_retries_and_privileges(monkeypatch, tmp_path):
         "CORPORA_CORPUS_CREATION_ENABLED": "1",
     }.items():
         monkeypatch.setenv(key, value)
-    migrations = Path(__file__).resolve().parents[2] / "supabase/migrations"
     users = []
     entered, release = threading.Event(), threading.Event()
     calls = []
@@ -120,7 +118,7 @@ def test_creation_sessions_retries_and_privileges(monkeypatch, tmp_path):
                 "corpus_reader_sharing",
                 "uncertain_import_recovery",
             ):
-                db.execute(next(migrations.glob("*_" + suffix + ".sql")).read_text())
+                db.execute(db_migration("*_" + suffix + ".sql").read_text())
             for _ in range(3):
                 response = auth.post(
                     url + "/auth/v1/signup",
@@ -299,7 +297,6 @@ def test_creation_sessions_retries_and_privileges(monkeypatch, tmp_path):
                     with zipfile.ZipFile(data, "a", zipfile.ZIP_DEFLATED) as fixture:
                         fixture.writestr("sources/book.epub", epub())
                         fixture.writestr("sources/book.pdf", pdf())
-                        fixture.writestr("sources/book.cusx", cusx_package()[0])
                         fixture.writestr("sources/book.html", HTML)
                     archive = data.getvalue()
                 import_operation = _exercise_import_rpc(
@@ -1511,7 +1508,6 @@ def _exercise_project_linking_permissions(
 
     from corpora_api.project_link_models import LinkSave, draft_reference
 
-    migrations = Path(__file__).resolve().parents[2] / "supabase/migrations"
     assert db.execute("SELECT to_regclass('public.projects') IS NULL").fetchone()[0]
     assert db.execute("SELECT to_regclass('public.corpora_project_members') IS NULL").fetchone()[0]
     project, reference = str(uuid4()), str(uuid4())
@@ -1523,16 +1519,16 @@ def _exercise_project_linking_permissions(
         db.execute(
             "INSERT INTO public.corpora_project_members VALUES (%s,%s)", (project, member["sub"])
         )
-        db.execute(next(migrations.glob("*_project_linking_ledger.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_resolution.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_retrieval.sql")).read_text())
-        db.execute(next(migrations.glob("*_browser_selection_admission.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_export.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_import_preview.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_import.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_link_publication.sql")).read_text())
-        db.execute(next(migrations.glob("*_project_citation_discoveries.sql")).read_text())
-        db.execute(next(migrations.glob("*_managed_project_corpora.sql")).read_text())
+        db.execute(db_migration("*_project_linking_ledger.sql").read_text())
+        db.execute(db_migration("*_project_link_resolution.sql").read_text())
+        db.execute(db_migration("*_project_link_retrieval.sql").read_text())
+        db.execute(db_migration("*_browser_selection_admission.sql").read_text())
+        db.execute(db_migration("*_project_link_export.sql").read_text())
+        db.execute(db_migration("*_project_link_import_preview.sql").read_text())
+        db.execute(db_migration("*_project_link_import.sql").read_text())
+        db.execute(db_migration("*_project_link_publication.sql").read_text())
+        db.execute(db_migration("*_project_citation_discoveries.sql").read_text())
+        db.execute(db_migration("*_managed_project_corpora.sql").read_text())
         for role in ("anon", "authenticated"):
             assert not db.execute(
                 "SELECT has_function_privilege(%s,%s,'EXECUTE')",
@@ -2077,72 +2073,7 @@ def _exercise_project_linking_permissions(
             "VALUES (%s,%s,%s)",
             (corpus, member["sub"], actor["sub"]),
         )
-        cusx_ref = str(uuid4())
-        cusx_target = {
-            "work_id": "urn:work:test",
-            "edition_id": "urn:edition:test",
-            "package_id": corpus,
-            "revision": head_sha,
-            "document_id": "sources/book.cusx",
-            "locators": [
-                {
-                    "kind": "text",
-                    "stream_id": "cusx-itertext/v1",
-                    "start": 2,
-                    "end": 16,
-                    "exact": "Selected words",
-                }
-            ],
-        }
         link_path = f"/v1/projects/{project}/references"
-        cusx_saved = api.post(
-            link_path,
-            headers=admin_headers,
-            json={
-                "reference_id": cusx_ref,
-                "source": endpoint,
-                "target": cusx_target,
-                "reason": "C-USX link",
-            },
-        )
-        assert cusx_saved.status_code == 200, cusx_saved.text
-        cusx_resolved = api.post(
-            link_path + f"/{cusx_ref}/resolve",
-            headers=admin_headers,
-            json={"expected_version": 1, "reason": "verified C-USX"},
-        )
-        assert cusx_resolved.status_code == 200, cusx_resolved.text
-        cusx_selected = api.post(
-            link_path + f"/{cusx_ref}/retrieve",
-            headers=member_headers,
-            json={"side": "target"},
-        )
-        assert cusx_selected.status_code == 200, cusx_selected.text
-        assert cusx_selected.json()["fragments"] == ["Selected words"]
-        cusx_discovery = api.post(
-            f"/v1/projects/{project}/discoveries",
-            headers=admin_headers,
-            json={
-                "id": str(uuid4()),
-                "source": cusx_target,
-                "quote": "Selected words",
-                "cited_name": "Example citation",
-                "reason": "Verified C-USX evidence",
-            },
-        )
-        assert cusx_discovery.status_code == 200, cusx_discovery.text
-        assert (
-            api.post(link_path + f"/{cusx_ref}/retrieve", json={"side": "target"}).status_code
-            == 401
-        )
-        assert (
-            api.post(
-                link_path + f"/{cusx_ref}/retrieve",
-                headers=revoked_headers,
-                json={"side": "target"},
-            ).status_code
-            == 401
-        )
         epub_ref = str(uuid4())
         epub_target = {
             "work_id": "book",

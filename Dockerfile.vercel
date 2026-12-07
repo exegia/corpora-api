@@ -1,16 +1,12 @@
 FROM rust:1.91-bookworm AS core-builder
 
-ARG CORPORA_CORE_REF=fbecd324389fbcd36b8434844cea3c5cf2ef8724
+ARG CORPORA_CORE_REF=180bda7c9a32b5898b77c966a1dd30f9a157d182
 RUN git clone https://github.com/exegia/corpora-core.git /core
 WORKDIR /core
 RUN git checkout "$CORPORA_CORE_REF" && \
     cargo build --locked --release -p corpora-core --features spellcheck --bin corpora-text-check && \
     cargo build --locked --release -p corpora-convert --bin corpora-epub-check && \
     cargo build --locked --release -p corpora-pdf --bin corpora-pdf-extract
-
-FROM core-builder AS doc4cf-source
-ARG DOC4CF_CORE_REF=0d9678925fcef76ba8ff18111fcc3d066cb2fa0c
-RUN git fetch --depth 1 origin "$DOC4CF_CORE_REF" && git worktree add --detach /doc4cf-core FETCH_HEAD
 
 FROM python:3.13-slim-bookworm
 RUN apt-get update && \
@@ -19,8 +15,8 @@ RUN apt-get update && \
       tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-heb && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=doc4cf-source /doc4cf-core/packages/doc4cf-tools /opt/doc4cf/packages/doc4cf-tools
-COPY --from=doc4cf-source /doc4cf-core/generated/python /opt/doc4cf/generated/python
+COPY --from=core-builder /core/packages/doc4cf-tools /opt/doc4cf/packages/doc4cf-tools
+COPY --from=core-builder /core/generated/python /opt/doc4cf/generated/python
 COPY --from=core-builder /core/target/release/corpora-text-check /usr/local/bin/corpora-text-check
 COPY --from=core-builder /core/target/release/corpora-epub-check /usr/local/bin/corpora-epub-check
 COPY --from=core-builder /core/target/release/corpora-pdf-extract /usr/local/bin/corpora-pdf-extract
