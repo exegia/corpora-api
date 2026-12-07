@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 516" role="img" aria-labelledby="title desc">
+  <title id="title">Who owns a conversion?</title>
+  <desc id="desc">Core supplies tools to the CLI sidecar. The sidecar runs them locally and reports progress and findings to the API. The API saves job and corpus records using DB-owned storage contracts.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1l7 4-7 4" fill="none" stroke="#486b76" stroke-width="1.6"/></marker>
+  </defs>
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #143542; }
+    .repo { font-size: 22px; font-weight: 700; }
+    .scope { font-size: 17px; }
+    .edge { font-size: 16px; fill: #304f59; }
+    .arrow { stroke: #486b76; stroke-width: 2; marker-end: url(#arrow); }
+  </style>
+  <rect width="610" height="516" rx="16" fill="#fafbf9"/>
+  <g transform="translate(24 16)">
+    <rect width="562" height="80" rx="10" fill="#e6ecf4"/>
+    <text class="repo" x="18" y="32">corpora-core</text>
+    <text class="scope" x="18" y="59">Conversion engines, validation rules, shared types</text>
+  </g>
+  <path class="arrow" d="M55 96v45"/><text class="edge" x="74" y="125">supplies converters and validators</text>
+  <g transform="translate(24 147)">
+    <rect width="562" height="80" rx="10" fill="#d9efe7"/>
+    <text class="repo" x="18" y="32">corpora-cli</text>
+    <text class="scope" x="18" y="59">Terminal UI or sidecar on the client machine</text>
+  </g>
+  <path class="arrow" d="M55 227v45"/><text class="edge" x="74" y="256">reports local job progress and validation findings</text>
+  <g transform="translate(24 278)">
+    <rect width="562" height="80" rx="10" fill="#e6ecf4"/>
+    <text class="repo" x="18" y="32">corpora-api</text>
+    <text class="scope" x="18" y="59">Authentication, job status, save and read requests</text>
+  </g>
+  <path class="arrow" d="M55 358v45"/><text class="edge" x="74" y="387">uses DB-owned schema and storage contracts</text>
+  <g transform="translate(24 409)">
+    <rect width="562" height="90" rx="10" fill="#f3e9d7"/>
+    <text class="repo" x="18" y="34">corpora-db</text>
+    <text class="scope" x="18" y="64">Supabase records and uploads · Hugging Face corpora</text>
+  </g>
+</svg>

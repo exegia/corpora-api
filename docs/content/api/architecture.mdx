@@ -7,6 +7,8 @@ Think of the API as a front desk. Your app asks for work; the API checks who is 
 
 ![A desktop or web app sends HTTPS requests to the Corpora API. The API checks identities and metadata in Supabase, reads private archive bytes from Hugging Face, and runs Corpora Core to validate or read the text.](/images/api-connections.svg)
 
+This diagram follows the existing hosted read path. For local conversion, sidecar progress, and repository ownership, see the [backend project brief](/backend).
+
 | Piece | Its job |
 | --- | --- |
 | Desktop, website, or curl | Sends requests and displays results |

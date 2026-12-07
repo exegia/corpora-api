@@ -5,6 +5,8 @@ description: Validate a corpus, read its text, and create a private working draf
 
 Corpora Core validates and reads corpus archives. The hosted API exposes those operations at `https://api.exegia.co/v1`. The [CLI](/cli) runs Core on your own machine. For the HTTP examples below, set `USER_TOKEN` to the access token of a [signed-in Supabase user](/api/authentication).
 
+Core defines the conversion algorithms, validation rules, corpus versions, and shared types used across the backend. The CLI runs these tools locally. API, MCP, GraphQL, and persistence adapters can reuse the same contracts. [Backend project brief](/backend)
+
 ## Validate an archive
 
 Download the synthetic five-word corpus, then upload its bytes in the multipart field `file`. The hosted limit is 3,000,000 bytes.
