@@ -9,6 +9,8 @@ action installs Node 24 for that nested package. `make install` also runs
 After an endpoint or response-model change, run `uv run python scripts/export_openapi.py`
 and commit the generated `docs/openapi.json` with the code.
 
+When placing new backend work, run conversion and compute-intensive validation in the local CLI sidecar. Use the API for authenticated job tracking and persistence. See the [backend project brief](../docs/content/backend.mdx).
+
 The root `Dockerfile.vercel` builds the pinned core checks, TEI/EPUB/PDF
 converters, OCR tools, and dictionaries on Vercel's container runtime. The API
 project serves `/v1/*` at its own Vercel origin. A project route on the existing

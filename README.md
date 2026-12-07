@@ -2,6 +2,8 @@
 
 FastAPI and FastMCP interfaces for [corpora-core](https://github.com/exegia/corpora-core). Text checks call the Rust project's supported `corpora-text-check` executable. Conversion requests call the core project's TEI, EPUB, and PDF converter packages and return their source-preserving bundles.
 
+New conversion and compute-intensive validation run in the local CLI sidecar. The API authenticates requests and records job progress and validation results. See the [backend project brief](docs/content/backend.mdx) for repository responsibilities.
+
 ## What is exposed
 
 | REST operation | MCP tool | Core operation |
