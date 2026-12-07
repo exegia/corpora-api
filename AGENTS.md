@@ -4,7 +4,17 @@ This is the canonical guide for every coding agent (Claude, Copilot, Codex, Zed,
 repository. `CLAUDE.md` imports it and `.github/copilot-instructions.md` mirrors the essentials, so edit
 **this** file first.
 
-This repository is **Corpora API**, a Python FastAPI and FastMCP adapter for the
+## Backend responsibility
+
+Corpora API owns authenticated endpoints for Core features and database-backed
+operations. For sidecar jobs, expose job state, conversion progress, and validation
+results reported by the CLI. Use `corpora-db` schema and storage contracts for
+persistent data. Route new conversion and CPU- or GPU-intensive validation to the
+local CLI sidecar. Keep reusable algorithms, types, and rules in `corpora-core`.
+
+### Existing deployment
+
+The deployed application includes a Python FastAPI and FastMCP adapter for the
 `corpora-text-check` executable and TEI, EPUB, and PDF converter packages from
 `exegia/corpora-core`. The root Vercel project runs the pinned core in a container;
 `docs/` is a separate Astro/Fumapress site on Vercel. The shared template automation
