@@ -135,6 +135,23 @@ validating: Checking the EPUB
 
 Raise the limit and run it again, for example `--max-slots 20000000`. Covers and other pages marked outside the reading order are kept, but separately from the main text.
 
+## epub-handoff
+
+With the matching CLI, API and database migration installed, a signed-in owner can
+follow a local EPUB conversion and download its full bundle after the sidecar exits.
+Set `CORPORA_USER_TOKEN` to your Supabase user access token.
+
+```sh
+JOB_ID=$(uuidgen)
+corpora epub-handoff book.epub -o book-tf --job-id "$JOB_ID"
+```
+
+Use `--api-url` for a local or preview API, and `--repair` or `--max-slots` to
+configure conversion. Retry with the same arguments to resume a transfer.
+[Poll the job and download the ZIP](/api/endpoints#local-epub-jobs).
+
+![Terminal help for corpora epub-handoff](/images/cli/corpora-epub-handoff-help.svg)
+
 ## validate
 
 ![Recorded terminal output for a valid corpus, with passing Text-Fabric and Context-Fabric loader checks.](/images/cli/corpora-validate.svg)

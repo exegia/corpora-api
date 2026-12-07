@@ -256,6 +256,33 @@ For a corpus-wide suggestion, the signed-in client completes these steps.
 </Accordion>
 </Accordions>
 
+## Local EPUB jobs
+
+All paths below start with `/v1/sidecar/epub/jobs/{job_id}` and require the owner's
+user JWT. The client chooses a stable UUID. Reusing it with different source bytes
+or conversion options returns 409. `corpora epub-handoff` performs the writes.
+
+| Method | Suffix | Behavior |
+| --- | --- | --- |
+| PUT | (none) | Register the source SHA-256, repair option and max slots. Identical retries return the current job. |
+| PUT | `/progress` | Record a phase, failure or cancellation. Replayed phases cannot move progress backwards. |
+| POST | `/uploads` | Reserve the full ZIP's SHA-256 and size, and obtain a private upload ticket. |
+| PUT | `/uploads/{upload_id}/complete` | Verify stored bytes and commit success. Replays return the same receipt. |
+| GET | (none) or `/bundle` | Read current status or obtain a five-minute download URL, byte size and SHA-256. |
+
+```sh
+JOB_URL="$API_URL/v1/sidecar/epub/jobs/$JOB_ID"
+curl -fsS -H "Authorization: Bearer $CORPORA_USER_TOKEN" "$JOB_URL"
+curl -fsS -H "Authorization: Bearer $CORPORA_USER_TOKEN" "$JOB_URL/bundle" > ticket.json
+curl -fsS "$(jq -r .download_url ticket.json)" -o bundle.zip
+```
+
+The signed URLs authorize access on their own. Send the user token only to the API.
+The ZIP goes directly through private Supabase Storage and is subject to that
+project's object size limit. It includes the manifest, original EPUB, TF data
+and converter outputs. A job bundle is available to its owner independently of
+corpus publication. The existing hosted EPUB conversion endpoint remains available.
+
 ## Limits and response formats
 
 Conversion uploads are limited to 3 MB and return ZIP files; a score-gated PDF result can contain a review report without Text-Fabric output. Initial corpus import accepts a `.corpus` file with shipped cache, up to 3,000,000 bytes. Detail pagination accepts `limit` 1–200. Other operations have their own documented limits.

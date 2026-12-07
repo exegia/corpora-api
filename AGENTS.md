@@ -181,3 +181,5 @@ fresh local Supabase stack, including owner isolation, message retries, restart
 and session revocation. Its setup uses the reviewed baseline and forward migrations.
 
 Database migrations and fresh-install tooling live in [corpora-db](https://github.com/exegia/corpora-db). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI uses read-only GitHub App access to that repository on same-repository PRs.
+
+Exercise EPUB sidecar changes with the [local handoff test](README.md#local-epub-handoff) against the pinned schema and its private `epub-sidecar-bundles` bucket.

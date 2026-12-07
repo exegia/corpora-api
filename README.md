@@ -495,6 +495,20 @@ history and permanent server configuration. See [QA testing](https://docs.exegia
 
 For a new disposable Supabase development database, see the [fresh bootstrap guide](https://github.com/exegia/corpora-db/blob/dev/supabase/bootstrap/README.md).
 
+## Local EPUB handoff
+
+Apply the pinned `corpora-db` migrations and create the private `epub-sidecar-bundles`
+bucket using its bootstrap guide. Configure user JWT/session verification,
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on the API. Configure the Storage
+project's object size limit for the bundles you accept. The client uploads directly
+to Storage and the API streams back the object to verify its SHA-256 before commit.
+See [local EPUB jobs](docs/content/api/endpoints.mdx#local-epub-jobs) for the HTTP contract.
+
+To run the real handoff test, set `CORPORA_EPUB_E2E_STACK` to a disposable native
+Supabase start JSON file, `CORPORA_EPUB_E2E_SOURCE` to a valid EPUB and
+`CORPORA_EPUB_E2E_CLI` to the matching CLI executable. Make the Core checker and
+converter available to the CLI and run `uv run pytest -q tests/api/test_epub_sidecar_handoff.py`.
+
 ## Private Doc4CF reports
 
 Connect an MCP client to `/v1/doc4cf/mcp/` with an active Supabase user bearer token. Use `create_corpus_report` to import a TF ZIP and `read_corpus_report` to retrieve the saved export. HTTP clients can use `POST /v1/doc4cf/reports` and `GET /v1/doc4cf/reports/{cache_key}`. Reports are stored per owner after applying the Doc4CF reports migration.
