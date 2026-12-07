@@ -8,6 +8,8 @@ the Astro/Fumapress documentation site is a separate project rooted in `docs/`.
 It invokes `CORPORA_VALIDATE_BIN`; client paths and legacy job IDs are not valid
 hosted targets.
 
+Place new conversion and CPU- or GPU-intensive validation in the local CLI sidecar. Keep authenticated job status, progress, and validation-result endpoints in the API.
+
 ## Commands (run from the repository root)
 
 | Task                           | Command                                                        |
