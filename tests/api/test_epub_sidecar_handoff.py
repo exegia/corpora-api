@@ -137,7 +137,7 @@ def test_epub_handoff(tmp_path, monkeypatch):
         run_env = {**os.environ, "CORPORA_USER_TOKEN": owner}
         cmd = [
             cli,
-            "epub-handoff",
+            "convert",
             str(source),
             "-o",
             str(alias / output.name),
