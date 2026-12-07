@@ -331,7 +331,6 @@ app.add_middleware(
         "https://docs.exegia.co",
         "http://localhost:4321",
         "https://corpora.exegia.co",
-        "https://staging.corpora-apps.vercel.app",
         "http://localhost:5173",
     ],
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
