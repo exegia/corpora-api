@@ -94,7 +94,6 @@ def test_project_corpus_pages_validate_order_and_bounds(context, monkeypatch):
     "origin",
     [
         "https://corpora.exegia.co",
-        "https://staging.corpora-apps.vercel.app",
         "http://localhost:5173",
     ],
 )

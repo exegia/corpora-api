@@ -2,6 +2,8 @@
 
 FastAPI and FastMCP interfaces for [corpora-core](https://github.com/exegia/corpora-core). Text checks call the Rust project's supported `corpora-text-check` executable. Conversion requests call the core project's TEI, EPUB, and PDF converter packages and return their source-preserving bundles.
 
+New conversion and compute-intensive validation run in the local CLI sidecar. The API authenticates requests and records job progress and validation results. See the [backend project brief](https://docs.exegia.co/backend) for repository responsibilities.
+
 ## What is exposed
 
 | REST operation | MCP tool | Core operation |
@@ -22,7 +24,7 @@ FastAPI and FastMCP interfaces for [corpora-core](https://github.com/exegia/corp
 | `POST /v1/conversions/epub-to-tf` | EPUB source, assets, Text-Fabric features and manifest |
 | `POST /v1/conversions/pdf-to-tf` | Score-gated PDF extraction, TEI, Text-Fabric and review report |
 
-`GET /v1/health` reports API process health. `GET /v1/capabilities` publicly reports whether a service token is required and whether the configured Hub backend has a separate write credential. `GET /v1/openapi.json` is the exact schema used by the [Fumapress docs](docs/README.md); the API tools are mounted at `/v1/mcp/`. The existing `api.exegia.co` service keeps its routes outside `/v1/*`.
+`GET /v1/health` reports API process health. `GET /v1/capabilities` publicly reports whether a service token is required and whether the configured Hub backend has a separate write credential. `GET /v1/openapi.json` is the exact schema used by the [Fumapress docs](https://docs.exegia.co/api); the API tools are mounted at `/v1/mcp/`. The existing `api.exegia.co` service keeps its routes outside `/v1/*`.
 
 The MCP server also advertises a `text_fabric_checker` prompt for a host agent. Upload a ZIP containing one `.tf` root to the REST route, or pass its base64 bytes to the MCP tool. The checker reports an archive SHA-256, slot/node counts and located errors in `otype.tf`, `oslots.tf` and `otext.tf`. It rejects unsafe paths, links, duplicate names, archives above 3 MB, over 3,000 files or over 64 MB unpacked. A `passed` result is a **static WARP preflight only**; use a real Text-Fabric/Context-Fabric load and source comparison for full validation. The local `text-fabric-validator` skill is not bundled in this service because its redistribution license is unspecified.
 
@@ -230,8 +232,8 @@ The complete browser text-node capture must match the pinned source tree; UTF-16
 offsets become exact scalar/native ranges. Changed DOM paths, split surrogate pairs
 and stale revisions reject without relocation. The returned HTML range works with
 reference resolution, retrieval, export and publication. See
-[`docs/content/api/browser-selection.mdx`](docs/content/api/browser-selection.mdx)
-and the browser capture helper in `docs/public/examples/browser-selection.js`.
+[browser selection guide](https://docs.exegia.co/api/browser-selection)
+and the browser capture helper in [browser-selection.js](https://docs.exegia.co/examples/browser-selection.js).
 
 After applying `project_link_retrieval`, a project member with access to both
 corpora can POST `{"side":"source"}` or `{"side":"target"}` to
@@ -449,28 +451,17 @@ For local archive validation, install `packages/corpus-validate` from a matching
 
 ## Docs and OpenAPI
 
-The Astro/Fumapress site lives in `docs/`. It generates `/api` operation pages from the checked-in `docs/openapi.json` file. The pages include request bodies, response schemas, errors, examples, and the OpenAPI playground. `/mcp` on the docs host is a separate documentation-search MCP server, not the core-checking API MCP server.
+Consult the [API documentation](https://docs.exegia.co/api) when working in this repository. Whenever a new feature merges to production, update the API section in [corpora-docs](https://github.com/exegia/corpora-docs) with the shipped behavior and examples. Link the docs change to the production merge and verify the published page. The central site refreshes its reference from the deployed `/v1/openapi.json`.
 
-The docs install applies a version-checked patch to `fumadocs-openapi` 12.6.2 so proxy-backed request examples work in its playground. Review or remove this patch when upgrading the package.
-
-After changing Python routes or models:
-
-```sh
-uv run python scripts/export_openapi.py
-make ci
-```
-
-`make ci` installs both Python and docs dependencies, runs template checks and Python tests, type-checks docs, and builds the Vercel output. The optional real-core integration test runs when `CORPORA_TEXT_CHECK_BIN` points to a built executable. The docs site can be built directly with `npm ci --prefix docs && npm run build --prefix docs`.
-
-Fumapress AI chat is included with a request-size cap, an eight-message cap, and a five-request-per-hour Upstash limit per client. Vercel deployments use their OIDC token for AI Gateway; local runs can set `AI_GATEWAY_API_KEY`. Chat returns 503 until the docs project has `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`. Fumapress also publishes `/llms.txt` and `/llms-full.txt`.
+After changing Python routes or models, run `uv run python scripts/export_openapi.py` to regenerate `contracts/openapi.json`. Run `make ci` to check it against FastAPI. Set `CORPORA_TEXT_CHECK_BIN` to include the real-core integration test.
 
 ## Deploying
 
-The root `Dockerfile.vercel` builds a pinned commit of `corpora-core`, its three Rust executables, the converter packages, OCR system tools, and pinned dictionaries. Vercel selects its container runtime from this file. Set `CORPORA_API_TOKEN` on the API project before public deployment. The docs site is a separate Vercel project with root directory `docs` and Astro preset. Its domain is `docs.exegia.co`, with the generated API reference at `/api`.
+The root `Dockerfile.vercel` builds a pinned commit of `corpora-core`, its three Rust executables, the converter packages, OCR system tools, and pinned dictionaries. Vercel selects its container runtime from this file. Set `CORPORA_API_TOKEN` on the API project before public deployment. GitHub Pages serves the central reference at [docs.exegia.co/api](https://docs.exegia.co/api/).
 
-For the frozen endpoint inventory and the routing verification and rollback process, see the [core migration cutover guide](docs/CORE-MIGRATION-CUTOVER.md).
+The `corpora-api` project serves `https://api.exegia.co` directly. Check `/v1/health` and `/v1/openapi.json` after a deployment. Source-check MCP clients connect to `/v1/mcp/` with the hosted service token. The OpenAPI export must stay in sync with the Python app.
 
-The checked-in OpenAPI spec targets `https://api.exegia.co`; every operation path begins with `/v1/`. Vercel routes only that prefix from the existing `corpora-py` project to the new container service, preserving the older API's other endpoints. The docs and API deployments can be released independently, but the OpenAPI export must stay in sync with the Python app.
+The [migration inventory](https://github.com/exegia/corpora-docs/blob/dev/docs/CORE-MIGRATION-CUTOVER.md) records the previous two-project deployment.
 
 ## Repository conventions
 
@@ -482,9 +473,8 @@ Promotion skips branches with matching trees. The release job builds Python dist
 
 ## API guides and QA cleanup
 
-The public guides live in `docs/content/`: `/api` is the onboarding hub and
-`/core/qa-testing` records the shared QA procedure. Keep examples aligned with
-`docs/openapi.json`; a local dummy service token never replaces a Supabase user
+Start with the [API guide](https://docs.exegia.co/api). Keep examples aligned with
+`contracts/openapi.json`; a local dummy service token never replaces a Supabase user
 session. Use dedicated accounts and synthetic corpora for hosted QA. Record exact
 fixture IDs before writes, delete through the product API, verify the receipt,
 retire temporary accounts/sessions, and remove only run-specific credential files.
@@ -492,6 +482,20 @@ Keep sanitized evidence and report incomplete cleanup. Preserve production audit
 history and permanent server configuration. See [QA testing](https://docs.exegia.co/core/qa-testing).
 
 For a new disposable Supabase development database, see the [fresh bootstrap guide](https://github.com/exegia/corpora-db/blob/dev/supabase/bootstrap/README.md).
+
+## Local EPUB handoff
+
+Apply the pinned `corpora-db` migrations and create the private `epub-sidecar-bundles`
+bucket using its bootstrap guide. Configure user JWT/session verification,
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on the API. Configure the Storage
+project's object size limit for the bundles you accept. The client uploads directly
+to Storage and the API streams back the object to verify its SHA-256 before commit.
+See [local EPUB jobs](https://docs.exegia.co/api/endpoints#local-epub-jobs) for the HTTP contract.
+
+To run the real handoff test, set `CORPORA_EPUB_E2E_STACK` to a disposable native
+Supabase start JSON file, `CORPORA_EPUB_E2E_SOURCE` to a valid EPUB and
+`CORPORA_EPUB_E2E_CLI` to the matching CLI executable. Make the Core checker and
+converter available to the CLI and run `uv run pytest -q tests/api/test_epub_sidecar_handoff.py`.
 
 ## Private Doc4CF reports
 

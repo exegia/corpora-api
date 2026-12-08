@@ -4,11 +4,24 @@ This is the canonical guide for every coding agent (Claude, Copilot, Codex, Zed,
 repository. `CLAUDE.md` imports it and `.github/copilot-instructions.md` mirrors the essentials, so edit
 **this** file first.
 
-This repository is **Corpora API**, a Python FastAPI and FastMCP adapter for the
+## Product documentation
+
+Consult the [API documentation](https://docs.exegia.co/api) when working in this repository. Whenever a new feature merges to production, update the API section in [corpora-docs](https://github.com/exegia/corpora-docs) with the shipped behavior and examples. Link the docs change to the production merge and verify the published page.
+
+## Backend responsibility
+
+Corpora API owns authenticated endpoints for Core features and database-backed
+operations. For sidecar jobs, expose job state, conversion progress, and validation
+results reported by the CLI. Use `corpora-db` schema and storage contracts for
+persistent data. Route new conversion and CPU- or GPU-intensive validation to the
+local CLI sidecar. Keep reusable algorithms, types, and rules in `corpora-core`.
+
+### Existing deployment
+
+The deployed application includes a Python FastAPI and FastMCP adapter for the
 `corpora-text-check` executable and TEI, EPUB, and PDF converter packages from
-`exegia/corpora-core`. The root Vercel project runs the pinned core in a container;
-`docs/` is a separate Astro/Fumapress site on Vercel. The shared template automation
-remains, but only Python at the root and Astro in `docs/` are application stacks here.
+`exegia/corpora-core`. Vercel runs the pinned Core tools in the API container.
+GitHub Pages publishes the central documentation from `exegia/corpora-docs`.
 
 ## Do this first
 
@@ -18,9 +31,7 @@ remains, but only Python at the root and Astro in `docs/` are application stacks
 4. Before finishing: `make fmt` then `make ci`. Report what you actually ran.
 
 After changing an endpoint or response model, run `uv run python scripts/export_openapi.py`
-and commit the updated `docs/openapi.json`. `make ci` installs and builds the docs site too.
-The docs install applies `docs/scripts/patch-openapi-example.mjs` to pinned
-`fumadocs-openapi` 12.6.2; review the patch when upgrading that dependency.
+and commit the updated `contracts/openapi.json`. `make ci` checks it against FastAPI.
 Set `CORPORA_TEXT_CHECK_BIN` for real-core integration tests; spelling requires
 `CORPORA_DICTIONARIES_DIR`. Never edit core reports or simulate core checks in production.
 The converter executables are `CORPORA_TEI_TO_TF_BIN`, `CORPORA_EPUB_TO_TF_BIN`,
@@ -28,8 +39,8 @@ The converter executables are `CORPORA_TEI_TO_TF_BIN`, `CORPORA_EPUB_TO_TF_BIN`,
 `CORPORA_VALIDATE_BIN` runs bounded user-authenticated archive validation.
 Never forward a client-supplied server path or legacy conversion job ID to it.
 Conversion uploads are bounded to 3 MB and responses to 4 MB; never claim a
-score-gated PDF has Text-Fabric output. The hosted API owns only `api.exegia.co/v1/*`;
-the existing `corpora-py` project retains all other `api.exegia.co` paths.
+score-gated PDF has Text-Fabric output. The Vercel project `corpora-api` owns `api.exegia.co`. Hosted clients use
+`/v1` for the API and `/v1/mcp/` for source-check tools.
 
 ## Commands
 
@@ -81,8 +92,7 @@ runners. Each stack has a skill with the conventions and pitfalls.
    Generated `CHANGELOG.md` must end after its last entry with one newline; `make selftest` checks this.
 6. **Change automation and docs together.** If you touch workflows, scripts, the makefile or conventions,
    update this file, `README.md`, `.github/copilot-instructions.md` and `.github/WORKFLOW.md` in the same PR.
-7. **Keep shared automation reusable.** Product-specific API and docs code belongs in `src/`,
-   `docs/`, and the product guide; avoid unnecessary changes to the inherited release scripts.
+7. **Keep shared automation reusable.** Product-specific API code belongs in `src/`; avoid unnecessary changes to the inherited release scripts.
 8. **No local agent state in git**: `.claude/`, `.agents/`, `.codex/`, `.worktrees/`, `.env`.
 
 ## Branches, PRs and releases
@@ -147,9 +157,8 @@ this file.
 
 ## API guides and QA cleanup
 
-The public guides live in `docs/content/`: `/api` is the onboarding hub and
-`/core/qa-testing` records the shared QA procedure. Keep examples aligned with
-`docs/openapi.json`; a local dummy service token never replaces a Supabase user
+Start with the [API guide](https://docs.exegia.co/api). Keep examples aligned with
+`contracts/openapi.json`; a local dummy service token never replaces a Supabase user
 session. Use dedicated accounts and synthetic corpora for hosted QA. Record exact
 fixture IDs before writes, delete through the product API, verify the receipt,
 retire temporary accounts/sessions, and remove only run-specific credential files.
@@ -171,3 +180,5 @@ fresh local Supabase stack, including owner isolation, message retries, restart
 and session revocation. Its setup uses the reviewed baseline and forward migrations.
 
 Database migrations and fresh-install tooling live in [corpora-db](https://github.com/exegia/corpora-db). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI uses read-only GitHub App access to that repository on same-repository PRs.
+
+Exercise EPUB sidecar changes with the [local handoff test](README.md#local-epub-handoff) against the pinned schema and its private `epub-sidecar-bundles` bucket.
