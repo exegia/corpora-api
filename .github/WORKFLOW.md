@@ -3,13 +3,11 @@
 How to operate Corpora API's inherited template release flow. Rules live in
 [`BRANCH-AND-RELEASE-POLICY.md`](./BRANCH-AND-RELEASE-POLICY.md), stages in [`LIFECYCLE.md`](./LIFECYCLE.md).
 
-The root stack is Python; the Astro/Fumapress site is nested in `docs/`. The setup
-action installs Node 24 for that nested package. `make install` also runs
-`npm ci --prefix docs`, and `make ci` type-checks and builds the site.
-After an endpoint or response-model change, run `uv run python scripts/export_openapi.py`
-and commit the generated `docs/openapi.json` with the code.
+The root stack is Python. After an endpoint or response-model change, run `uv run python scripts/export_openapi.py` and commit `contracts/openapi.json` with the code.
 
-When placing new backend work, run conversion and compute-intensive validation in the local CLI sidecar. Use the API for authenticated job tracking and persistence. See the [backend project brief](../docs/content/backend.mdx).
+Consult the [API documentation](https://docs.exegia.co/api) when working in this repository. Whenever a new feature merges to production, update the API section in [corpora-docs](https://github.com/exegia/corpora-docs) with the shipped behavior and examples. Link the docs change to the production merge and verify the published page.
+
+When placing new backend work, run conversion and compute-intensive validation in the local CLI sidecar. Use the API for authenticated job tracking and persistence. See the [backend project brief](https://docs.exegia.co/backend).
 
 The root `Dockerfile.vercel` builds the pinned core checks, TEI/EPUB/PDF
 converters, OCR tools, and dictionaries on Vercel's container runtime. The API
@@ -93,9 +91,6 @@ gh pr ready                                # starts hygiene, test, check
 Multiple feature branches are allowed only for related work in a dependent PR stack. Otherwise,
 merge the current feature into `dev` before starting another feature.
 
-The docs package runs `docs/scripts/patch-openapi-example.mjs` after install.
-Keep its version guard aligned with the pinned `fumadocs-openapi` dependency.
-
 Squash-merge into `dev`. Everything after that is automatic until the release PR: review the draft PR into
 `main`, mark it ready, merge it with a merge commit.
 
@@ -143,9 +138,8 @@ assets). Keep it green when you change `scripts/`. Lint workflows with `actionli
 
 ## API guides and QA cleanup
 
-The public guides live in `docs/content/`: `/api` is the onboarding hub and
-`/core/qa-testing` records the shared QA procedure. Keep examples aligned with
-`docs/openapi.json`; a local dummy service token never replaces a Supabase user
+Start with the [API guide](https://docs.exegia.co/api). Keep examples aligned with
+`contracts/openapi.json`; a local dummy service token never replaces a Supabase user
 session. Use dedicated accounts and synthetic corpora for hosted QA. Record exact
 fixture IDs before writes, delete through the product API, verify the receipt,
 retire temporary accounts/sessions, and remove only run-specific credential files.
