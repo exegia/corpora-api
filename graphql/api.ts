@@ -2,7 +2,7 @@ import { GraphQLError } from "graphql";
 
 type Params = Record<string, string | number | boolean | null | undefined>;
 type Upload = { filename: string; base64: string };
-type ConversionKind = "tei" | "epub" | "pdf";
+type ConversionKind = "tei" | "pdf";
 
 function badInput(message: string) {
   return new GraphQLError(message, { extensions: { code: "BAD_USER_INPUT" } });
@@ -89,7 +89,7 @@ export function corporaApi(origin: URL, authorization?: string) {
 
 export type Context = { api: ReturnType<typeof corporaApi> };
 type BrowseArgs = { corpusId: string } & Params;
-type ConvertArgs = { file: Upload; options?: Params; languages?: string; repair?: boolean };
+type ConvertArgs = { file: Upload; options?: Params; languages?: string };
 
 function browse(view: string) {
   return (_: unknown, { corpusId, ...params }: BrowseArgs, { api }: Context) =>
@@ -108,8 +108,6 @@ export const resolvers = {
   Mutation: {
     convertTei: (_: unknown, { file, options }: ConvertArgs, { api }: Context) =>
       api.convert("tei", file, options ?? {}),
-    convertEpub: (_: unknown, { file, repair }: ConvertArgs, { api }: Context) =>
-      api.convert("epub", file, { repair }),
     convertPdf: (_: unknown, { file, languages }: ConvertArgs, { api }: Context) =>
       api.convert("pdf", file, { languages: languages?.replace("_", "+") }),
     validate: (_: unknown, { file }: ConvertArgs, { api }: Context) => api.validate(file),

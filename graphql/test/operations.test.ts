@@ -32,7 +32,6 @@ function upstream(t: TestContext, handle: (req: Request) => Promise<Response> | 
 test("conversion preserves uploaded bytes, format options, ZIP bytes and gated status", async (t) => {
   const cases = [
     ["convertTei", "options: {choice: edited, allow_no_namespace: false}", "tei", "choice=edited&allow_no_namespace=false"],
-    ["convertEpub", "repair: true", "epub", "repair=true"],
     ["convertPdf", "languages: eng_heb", "pdf", "languages=eng%2Bheb"],
   ] as const;
   for (const [field, options, kind, query] of cases) {
