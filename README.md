@@ -481,11 +481,11 @@ retire temporary accounts/sessions, and remove only run-specific credential file
 Keep sanitized evidence and report incomplete cleanup. Preserve production audit
 history and permanent server configuration. See [QA testing](https://docs.exegia.co/core/qa-testing).
 
-For a new disposable Supabase development database, see the [fresh bootstrap guide](https://github.com/exegia/corpora-db/blob/dev/supabase/bootstrap/README.md).
+For a new disposable Supabase development database, see the [fresh bootstrap guide](https://github.com/exegia/corpora-data/blob/dev/supabase/bootstrap/README.md).
 
 ## Local EPUB handoff
 
-Apply the pinned `corpora-db` migrations and create the private `epub-sidecar-bundles`
+Apply the pinned `corpora-data` migrations and create the private `epub-sidecar-bundles`
 bucket using its bootstrap guide. Configure user JWT/session verification,
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` on the API. Configure the Storage
 project's object size limit for the bundles you accept. The client uploads directly
@@ -513,4 +513,4 @@ section scope. Chat continues to return 501. Apply the owned-thread migration be
 deploying these routes. The thread lifecycle CI job exercises all seven operations on
 a disposable Supabase instance.
 
-Database migrations and fresh-install tooling live in [corpora-db](https://github.com/exegia/corpora-db). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI uses read-only GitHub App access to that repository on same-repository PRs.
+Database migrations and fresh-install tooling live in [corpora-data](https://github.com/exegia/corpora-data). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI reads that revision with a read-only GitHub App token and tests against a disposable Supabase instance. To verify a production release, run `gh workflow run ai-threads.yml --ref main`.
