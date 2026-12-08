@@ -11,7 +11,7 @@ The npm lock uses an override for `@graphql-tools/utils` because Apollo Server 5
 
 | CLI operation | GraphQL fields | Input and result |
 | --- | --- | --- |
-| `convert` | `convertTei`, `convertEpub`, `convertPdf` mutations | Upload a source file. Select the ZIP bytes, conversion status, or SHA-256 digests. A gated PDF returns a review archive. |
+| `convert` | `convertTei`, `convertPdf` mutations | Upload a source file. Select the ZIP bytes, conversion status, or SHA-256 digests. A gated PDF returns a review archive. |
 | `validate` | `validate` mutation | Upload a corpus archive. Inspect `valid`, `checks`, and `reasons`, including when the archive fails validation. |
 | `show` | `index`, `sections`, `passages`, `node`, `versions` queries | Browse a stored corpus by UUID. Use `next_offset` for sections and passages and `next_before` for versions. |
 
@@ -56,3 +56,22 @@ mutation Convert($file: UploadInput!) {
 ```
 
 Use `Buffer.from(archiveBase64, "base64")` to recover the ZIP. Upstream HTTP failures appear in the affected field's GraphQL errors with `extensions.status`. Run `npm run typecheck` and `npm test` in this directory to check the adapter and its client. The full field and option list is in [schema.graphql](schema.graphql).
+
+### Convert an EPUB from a Node client app
+
+Install Corpora CLI with its Core EPUB tools on the client machine. Pass the signed-in
+owner's access token to the local client. Save the job UUID before starting the sidecar
+and reuse it when retrying or reopening the app. The gateway accepts TEI and PDF uploads.
+
+```ts
+import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { createEpubClient } from "./epub-client.ts";
+
+const epub = createEpubClient(process.env.CORPORA_USER_TOKEN!);
+const jobId = randomUUID();
+console.log(jobId);
+await epub.convert(jobId, "edition.epub", "edition-tf", phase => console.log(phase));
+console.log(await epub.progress(jobId));
+await writeFile("edition.zip", await epub.bundle(jobId));
+```

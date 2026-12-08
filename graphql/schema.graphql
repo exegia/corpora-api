@@ -12,7 +12,6 @@ type Query {
 
 type Mutation {
   convertTei(file: UploadInput!, options: TeiOptions): Conversion
-  convertEpub(file: UploadInput!, repair: Boolean): Conversion
   convertPdf(file: UploadInput!, languages: PdfLanguages): Conversion
   validate(file: UploadInput!): Validation
 }
