@@ -8,12 +8,12 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
 
 import httpx
 import pytest
+from db_migrations import db_migration
 
 from corpora_api.auth import verify_user_token
 from corpora_api.corpus_hub_deadline import DeadlineCorpusHubReader
@@ -42,10 +42,7 @@ def test_owner_superadmin_cas_and_browser_denial(monkeypatch):
     monkeypatch.setenv("SUPABASE_JWT_ISSUER", url + "/auth/v1")
     monkeypatch.setenv("HF_CORPUS_ORGANIZATION", "fixture-org")
     users = []
-    migration = (
-        Path(__file__).resolve().parents[2]
-        / "supabase/migrations/20261116043420_corpus_metadata_registry.sql"
-    )
+    migration = db_migration("20261116043420_corpus_metadata_registry.sql")
     with psycopg.connect(dsn, autocommit=True) as db, httpx.Client(timeout=15) as client:
         assert db.execute(
             "SELECT to_regclass('public.corpora_corpus_metadata') IS NULL"

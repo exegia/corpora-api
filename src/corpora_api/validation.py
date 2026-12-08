@@ -11,7 +11,7 @@ from typing import Any
 
 MAX_VALIDATION_ARCHIVE_BYTES = 3_000_000
 VALIDATION_TIMEOUT_SECONDS = 90
-SUPPORTED_SUFFIXES = frozenset({".corpus", ".zip", ".ctei", ".cusx"})
+SUPPORTED_SUFFIXES = frozenset({".corpus", ".zip"})
 
 
 class ValidationUnavailable(Exception):

@@ -13,6 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from db_migrations import db_migration
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("CORPORA_TEST_POSTGRES_BIN"), reason="requires isolated PostgreSQL binaries"
@@ -22,7 +23,6 @@ pytestmark = pytest.mark.skipif(
 def test_registry_enforces_private_unique_immutable_links_and_revision():
     psycopg = pytest.importorskip("psycopg")
     binaries = Path(os.environ["CORPORA_TEST_POSTGRES_BIN"])
-    root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix="corpus-metadata-", dir="/tmp") as temporary:
         cluster = Path(temporary) / "data"
         init = [str(binaries / "initdb"), "-D", str(cluster), "-U", "postgres", "-A", "trust"]
@@ -59,7 +59,7 @@ def test_registry_enforces_private_unique_immutable_links_and_revision():
                 )
                 db.execute("CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY)")
                 db.execute("INSERT INTO auth.users VALUES (%s), (%s)", (owner, foreign))
-                migration = root / "supabase/migrations/20261116043420_corpus_metadata_registry.sql"
+                migration = db_migration("20261116043420_corpus_metadata_registry.sql")
                 db.execute(migration.read_text())
                 db.execute("SET ROLE service_role")
                 db.execute(

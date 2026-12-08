@@ -11,7 +11,7 @@ FastAPI and FastMCP interfaces for [corpora-core](https://github.com/exegia/corp
 | `POST /v1/language/detect` | `detect_text_language` | Language evidence and dictionary selection |
 | `POST /v1/checks/spelling` | `check_text_spelling` | Optional installed-dictionary spelling report |
 | `POST /v1/checks/text-fabric` | `check_text_fabric_archive` | Bounded static WARP preflight for a TF ZIP |
-| `POST /v1/validate` | — | User-authenticated archive validation with real loaders or CTEI/C-USX profile checks |
+| `POST /v1/validate` | — | User-authenticated archive validation with Text-Fabric and Context-Fabric loaders |
 | `POST /v1/ingest` | — | User-authenticated document ingestion to a schema-validated Context Fabric v1 graph |
 | `GET /v1/storage`, `GET /v1/storage/{filename}`, `GET /v1/storage/{filename}/download`, `GET /v1/storage/{filename}/manifest`, `GET /v1/storage/{filename}/index`, `GET /v1/storage/{filename}/sections`, `GET /v1/storage/{filename}/content`, `GET /v1/storage/{filename}/nodes/{node}` | — | User-authenticated archive metadata, bytes, manifest, Text-Fabric structure, passages, and node detail |
 | `POST /v1/storage`, `DELETE /v1/storage/{filename}` | — | Publish an owned, validated `/convert` artifact and delete a stored archive |
@@ -30,7 +30,7 @@ The CLI's structural operation uses the core default XML options. TEI-specific `
 
 The spelling response keeps its existing flat `start` and `end` fields. The API validates those Unicode scalar offsets with the generated `corpora-schema-types` `TextRange` model from the same pinned core commit used by `Dockerfile.vercel`. Update the Git revision in `pyproject.toml` and `CORPORA_CORE_REF` together when adopting a new core contract.
 
-`POST /v1/validate` accepts a multipart `file` upload named `.corpus`, `.zip`, `.ctei`, or `.cusx` and requires a verified Supabase user access token. The response uses the legacy `corpus`, `path`, `valid`, `stats`, and `reasons` fields; `path` is the uploaded filename, never a server path. `checks` is a named map with `null` for non-applicable shipped-cache checks. CTEI reports `source_verified: false` because archive validation does not prove fidelity to an external source. Invalid supported archives return HTTP 200 with `valid: false`; unsupported formats return 415 and uploads over 3 MB return 413. `.corpus` and raw TF `.zip` data run real Text-Fabric and Context-Fabric loads, including mmap cache reload. CTEI and C-USX use their package profiles. The validator route does not accept legacy `path`, loaded `corpus`, or conversion `job_id` targets; the storage publish route separately accepts only an owner-checked, succeeded conversion job and revalidates its stored archive.
+`POST /v1/validate` accepts a multipart `file` upload named `.corpus` or raw Text-Fabric `.zip` and requires a verified Supabase user access token. The response uses the legacy `corpus`, `path`, `valid`, `stats`, and `reasons` fields; `path` is the uploaded filename, never a server path. `checks` is a named map with `null` for non-applicable shipped-cache checks. Invalid supported archives return HTTP 200 with `valid: false`; unsupported formats return 415 and uploads over 3 MB return 413. `.corpus` and raw TF `.zip` data run real Text-Fabric and Context-Fabric loads, including mmap cache reload. The validator route does not accept legacy `path`, loaded `corpus`, or conversion `job_id` targets; the storage publish route separately accepts only an owner-checked, succeeded conversion job and revalidates its stored archive.
 
 `POST /v1/ingest` accepts one multipart `file` plus optional `name`, `language` (BCP 47, default `und`), and `corpus_id` (UUID). UTF-8 `.txt` is the first hosted format: its exact decoded text is preserved in one fragment under a document root and block node. PDF, DOCX, PPTX, HTML, and Markdown require an optional Docling Python worker; without it, those uploads return 503. Unsupported formats return 415, invalid inputs 422, and uploads over 3 MB return 413. Ingestion finishes and its graph is stored before the 202 response; `GET /v1/ingest/{job_id}` polls the saved job and `GET /v1/ingest/{job_id}/download` returns `graph.json`. The result is capped at 4 MB. All three routes require a verified Supabase user token; another user's job returns 404.
 
@@ -238,15 +238,10 @@ corpora can POST `{"side":"source"}` or `{"side":"target"}` to
 `/v1/projects/{project_id}/references/{reference_id}/retrieve`. The response
 identifies the reference version and endpoint and returns the selected text as
 ordered fragments. Text-Fabric fragments use the core reference renderer;
-EPUB and PDF fragments are checked against their exact quoted text. Existing
-C-USX 0.1 assets support exact `cusx-itertext/v1` Unicode-scalar selections:
-the package is validated and its claimed work/edition must match the selection.
-The XML SHA-256 is checked separately from the pinned corpus Git commit; this
-does not establish external catalog authority or reconcile package-local IDs to
-catalog IDs. Retrieval checks the current
-corpus revision and reports unsupported or unverifiable selections instead of
-returning guessed text. C-USX reference export remains a separate, unfinished
-package-profile task.
+EPUB and PDF fragments are checked against their exact quoted text. Retrieval checks the current
+corpus revision and reports unsupported or unverifiable selections.
+
+Historical C-USX references and discovery evidence remain accessible through history. New C-USX links, discovery registrations, approvals, and publications return HTTP 422. Existing storage archives remain available for download and deletion. New archive publications require a validated `.corpus` result.
 
 After applying `project_link_export`, a member with access to every referenced
 corpus can POST up to 10 distinct reference UUIDs to
@@ -384,7 +379,7 @@ checks that its Supabase session remains active using `SUPABASE_INGEST_API_KEY`;
 an unavailable session check fails closed. A request admitted before sign-out may
 finish afterwards. These routes require the server-only
 `corpora_ai_storage` RPC and `public.corpus_ai_drafts` registry from
-`supabase/migrations/20261120090000_working_draft_registry.sql`, and a private
+the database migration `20261120090000_working_draft_registry.sql`, and a private
 `corpus-ai-drafts` Storage bucket. Each draft records its owner, source
 conversion job and source digest; another caller's draft and an unknown draft
 return the same 404. Archives are staged under immutable
@@ -496,7 +491,7 @@ retire temporary accounts/sessions, and remove only run-specific credential file
 Keep sanitized evidence and report incomplete cleanup. Preserve production audit
 history and permanent server configuration. See [QA testing](https://docs.exegia.co/core/qa-testing).
 
-For a new disposable Supabase development database, see the [fresh bootstrap guide](supabase/bootstrap/README.md).
+For a new disposable Supabase development database, see the [fresh bootstrap guide](https://github.com/exegia/corpora-db/blob/dev/supabase/bootstrap/README.md).
 
 ## Private Doc4CF reports
 
@@ -513,3 +508,5 @@ safely. Reusing a key with different input returns 409. New messages require a c
 section scope. Chat continues to return 501. Apply the owned-thread migration before
 deploying these routes. The thread lifecycle CI job exercises all seven operations on
 a disposable Supabase instance.
+
+Database migrations and fresh-install tooling live in [corpora-db](https://github.com/exegia/corpora-db). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI uses read-only GitHub App access to that repository on same-repository PRs.

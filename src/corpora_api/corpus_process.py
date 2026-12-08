@@ -161,10 +161,6 @@ def _main() -> None:
             from corpora_api.project_pdf_verify import verify_pdf_in_corpus
 
             value = verify_pdf_in_corpus(data, **args)
-        elif operation == "verify_cusx":
-            from corpora_api.project_cusx_verify import verify_cusx_in_corpus
-
-            value = verify_cusx_in_corpus(data, **args)
         elif operation in ("map_browser", "verify_html", "retrieve_html"):
             from corpora_api.project_html_verify import (
                 map_browser_in_corpus,
@@ -186,10 +182,6 @@ def _main() -> None:
             from corpora_api.project_pdf_verify import retrieve_pdf_in_corpus
 
             value = retrieve_pdf_in_corpus(data, **args)
-        elif operation == "retrieve_cusx":
-            from corpora_api.project_cusx_verify import retrieve_cusx_in_corpus
-
-            value = retrieve_cusx_in_corpus(data, **args)
         elif operation == "scope":
             raw = args["scope"]
             raw["level"] = ScopeLevel(raw["level"])

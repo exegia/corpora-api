@@ -10,7 +10,6 @@ from corpora_linking.models import (
     HtmlRangeLocator,
     PdfLocator,
     StructuralLocator,
-    TextLocator,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -23,12 +22,12 @@ from corpora_api.corpus_metadata import CorpusMetadataError
 from corpora_api.project_document import (
     _document,
     retrieve_document,
-    verify_cusx,
     verify_epub,
     verify_html,
     verify_pdf,
 )
 from corpora_api.project_link_models import (
+    ActiveLinkEndpoint,
     LinkDecision,
     LinkEndpoint,
     LinkRevision,
@@ -101,7 +100,7 @@ class LinkImportPreviewRequest(LinkExport):
             raise ValueError("Reference IDs must be distinct")
         for row in self.revisions:
             for endpoint in (row.reference.source, row.reference.target):
-                LinkEndpoint.model_validate(endpoint.model_dump(mode="json"))
+                ActiveLinkEndpoint.model_validate(endpoint.model_dump(mode="json"))
         return self
 
 
@@ -210,7 +209,7 @@ async def _resolve_reference(request: Request, project: UUID, ref: UUID, version
         raise HTTPException(409, "Reference version changed")
     for endpoint in (latest.reference.source, latest.reference.target):
         try:
-            selected = LinkEndpoint.model_validate(endpoint.model_dump(mode="json"))
+            selected = ActiveLinkEndpoint.model_validate(endpoint.model_dump(mode="json"))
         except ValueError:
             raise HTTPException(422, "Reference endpoint is invalid") from None
         if selected.document_id == ".corpora/source.corpus" and all(
@@ -227,8 +226,6 @@ async def _resolve_reference(request: Request, project: UUID, ref: UUID, version
             await verify_epub(request.state.user_claims, selected)
         elif len(selected.locators) == 1 and isinstance(selected.locators[0], PdfLocator):
             await verify_pdf(request.state.user_claims, selected)
-        elif len(selected.locators) == 1 and isinstance(selected.locators[0], TextLocator):
-            await verify_cusx(request.state.user_claims, selected)
         elif len(selected.locators) == 1 and isinstance(selected.locators[0], HtmlRangeLocator):
             await verify_html(request.state.user_claims, selected)
         else:
@@ -507,11 +504,11 @@ async def retrieve_selection(
     response: Response,
     _user: str = Depends(require_user),
 ) -> RetrievedSelection:
-    """Retrieve a verified Text-Fabric, EPUB, PDF, C-USX or HTML selection."""
+    """Retrieve a verified Text-Fabric, EPUB, PDF or HTML selection."""
     latest = await _current_reference(request, project_id, reference_id, edit=False)
     raw = latest.reference.source if body.side == "source" else latest.reference.target
     try:
-        selected = LinkEndpoint.model_validate(raw.model_dump(mode="json"))
+        selected = ActiveLinkEndpoint.model_validate(raw.model_dump(mode="json"))
     except ValueError:
         raise HTTPException(422, "Reference endpoint is invalid") from None
     fragments = []
@@ -534,8 +531,6 @@ async def retrieve_selection(
         fragments.append(await retrieve_document(request.state.user_claims, selected, "epub"))
     elif len(selected.locators) == 1 and isinstance(selected.locators[0], PdfLocator):
         fragments.append(await retrieve_document(request.state.user_claims, selected, "pdf"))
-    elif len(selected.locators) == 1 and isinstance(selected.locators[0], TextLocator):
-        fragments.append(await retrieve_document(request.state.user_claims, selected, "cusx"))
     elif len(selected.locators) == 1 and isinstance(selected.locators[0], HtmlRangeLocator):
         fragments.append(await retrieve_document(request.state.user_claims, selected, "html"))
     else:
@@ -568,6 +563,15 @@ async def decide_reference(
     """Record a review or project-only publication decision."""
     if action == "resolve":
         await _resolve_reference(request, project_id, reference_id, body.expected_version)
+    elif action in ("approve", "publish"):
+        latest = await _current_reference(request, project_id, reference_id, edit=True)
+        if latest.version != body.expected_version:
+            raise HTTPException(409, "Reference version changed")
+        try:
+            for endpoint in (latest.reference.source, latest.reference.target):
+                ActiveLinkEndpoint.model_validate(endpoint.model_dump(mode="json"))
+        except ValueError:
+            raise HTTPException(422, "Reference endpoint is unsupported") from None
     value = await run_in_threadpool(
         _call,
         "corpora_decide_project_link",

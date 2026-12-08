@@ -7,7 +7,7 @@ from typing import Literal, Self
 from uuid import UUID
 
 from corpora_linking import Endpoint, Provenance, Reference
-from corpora_linking.models import CitationLocator, StructuralLocator
+from corpora_linking.models import CitationLocator, StructuralLocator, TextLocator
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -69,11 +69,24 @@ class LinkEndpoint(PinnedAsset):
         return self
 
 
+class ActiveLinkEndpoint(LinkEndpoint):
+    """A selection in a format accepted for new project activity."""
+
+    @model_validator(mode="after")
+    def supported_format(self) -> Self:
+        if (self.document_id or "").lower().endswith(".cusx") or any(
+            isinstance(locator, TextLocator) and locator.stream_id == "cusx-itertext/v1"
+            for locator in self.locators
+        ):
+            raise ValueError("Unsupported project document format")
+        return self
+
+
 class LinkSave(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reference_id: UUID
-    source: LinkEndpoint
-    target: LinkEndpoint
+    source: ActiveLinkEndpoint
+    target: ActiveLinkEndpoint
     relationship: str = Field(default="core:cites", min_length=1, max_length=128)
     expected_version: int | None = Field(default=None, strict=True, ge=1, lt=2**63 - 1)
     reason: str = Field(min_length=1, max_length=2000)

@@ -68,15 +68,30 @@ Many errors have this form:
 
 Validation errors may instead have an array of field errors in `detail`. Use the status code first, then the operation's documented schema.
 
-| Status | Plain meaning | Next action |
-| --- | --- | --- |
-| 200 / 201 / 202 | Read or retry succeeded / created / still pending | Read the response state; poll the documented status route if pending |
-| 401 | Missing, invalid, expired, or revoked credential | Use the right credential; sign in again if needed |
-| 404 | Missing or not visible to this caller | Check the ID and access; private data is not revealed |
-| 409 | Stale revision, reused identity with changed input, or conflicting state | Read current state; preserve the same operation ID for an exact retry |
-| 413 | Input or output exceeds a limit | Reduce the upload or request size |
-| 422 | Input or corpus data is not accepted | Inspect field errors or validation findings |
-| 502 / 503 | A backing service failed or is unavailable | Check configuration and status; inspect operation receipts before retrying a write |
+<Accordions>
+<Accordion title="401 or 404 · identity and access">
+
+For 401, check the credential required by the operation and sign in again if the session ended. For 404, verify the ID and its visibility to this caller. [Credential guide](/api/authentication)
+
+</Accordion>
+<Accordion title="409 · stale revision or conflicting retry">
+
+Read the current revision and operation receipt. Reuse the original operation ID and input for an exact retry.
+
+</Accordion>
+<Accordion title="413 or 422 · rejected input">
+
+For 413, reduce the upload or request size. For 422, inspect field errors or validation findings against the operation schema.
+
+</Accordion>
+<Accordion title="502 or 503 · backing service unavailable">
+
+Check the configured tools, storage, and service status. Inspect an existing write's receipt before retrying.
+
+</Accordion>
+</Accordions>
+
+A 200 or 201 indicates success. A 202 means the operation is pending. Poll its documented status route.
 
 A timeout does not prove a write failed. Query its status and retain the original operation ID. Do not create a fresh corpus or operation ID just to hide an uncertain result.
 

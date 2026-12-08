@@ -1446,6 +1446,116 @@
         "title": "AIValidationResponse",
         "type": "object"
       },
+      "ActiveLinkEndpoint": {
+        "additionalProperties": false,
+        "description": "A selection in a format accepted for new project activity.",
+        "properties": {
+          "document_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "edition_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edition Id"
+          },
+          "locators": {
+            "default": [],
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "citation": "#/components/schemas/CitationLocator",
+                  "epub": "#/components/schemas/EpubLocator",
+                  "epub-resource": "#/components/schemas/EpubResourceLocator",
+                  "html-range": "#/components/schemas/HtmlRangeLocator",
+                  "html-text": "#/components/schemas/HtmlTextLocator",
+                  "pdf": "#/components/schemas/PdfLocator",
+                  "structural": "#/components/schemas/StructuralLocator",
+                  "text": "#/components/schemas/TextLocator"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TextLocator"
+                },
+                {
+                  "$ref": "#/components/schemas/PdfLocator"
+                },
+                {
+                  "$ref": "#/components/schemas/EpubLocator"
+                },
+                {
+                  "$ref": "#/components/schemas/EpubResourceLocator"
+                },
+                {
+                  "$ref": "#/components/schemas/HtmlTextLocator"
+                },
+                {
+                  "$ref": "#/components/schemas/HtmlRangeLocator"
+                },
+                {
+                  "$ref": "#/components/schemas/StructuralLocator"
+                },
+                {
+                  "$ref": "#/components/schemas/CitationLocator"
+                }
+              ]
+            },
+            "title": "Locators",
+            "type": "array"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "work_id": {
+            "minLength": 1,
+            "title": "Work Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "work_id"
+        ],
+        "title": "ActiveLinkEndpoint",
+        "type": "object"
+      },
       "Body_check_text_fabric_v1_checks_text_fabric_post": {
         "properties": {
           "file": {
@@ -2998,7 +3108,7 @@
             "type": "string"
           },
           "source": {
-            "$ref": "#/components/schemas/LinkEndpoint"
+            "$ref": "#/components/schemas/ActiveLinkEndpoint"
           }
         },
         "required": [
@@ -4403,10 +4513,10 @@
             "type": "string"
           },
           "source": {
-            "$ref": "#/components/schemas/LinkEndpoint"
+            "$ref": "#/components/schemas/ActiveLinkEndpoint"
           },
           "target": {
-            "$ref": "#/components/schemas/LinkEndpoint"
+            "$ref": "#/components/schemas/ActiveLinkEndpoint"
           }
         },
         "required": [
@@ -5713,7 +5823,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optional flat .corpus or .cusx name for the published archive.",
+            "description": "Optional flat .corpus name for the published archive.",
             "title": "Filename"
           },
           "job_id": {
@@ -6121,18 +6231,6 @@
             },
             "title": "Reasons",
             "type": "array"
-          },
-          "source_verified": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "CTEI source fidelity is outside archive validation.",
-            "title": "Source Verified"
           },
           "stats": {
             "anyOf": [
@@ -13192,7 +13290,7 @@
     },
     "/v1/projects/{project_id}/references/{reference_id}/retrieve": {
       "post": {
-        "description": "Retrieve a verified Text-Fabric, EPUB, PDF, C-USX or HTML selection.",
+        "description": "Retrieve a verified Text-Fabric, EPUB, PDF or HTML selection.",
         "operationId": "retrieve_selection_v1_projects__project_id__references__reference_id__retrieve_post",
         "parameters": [
           {
@@ -14903,7 +15001,7 @@
     },
     "/v1/validate": {
       "post": {
-        "description": "Upload a .corpus, .zip, .ctei, or .cusx archive of at most 3 MB. A verified Supabase user token is required. Text-Fabric archives run real Text-Fabric and Context-Fabric load cycles; invalid supported archives return 200 with valid=false and reasons. The path field is the uploaded filename. Server paths, loaded corpus names, and legacy conversion job IDs are not accepted by this hosted endpoint.",
+        "description": "Upload a .corpus or raw Text-Fabric .zip archive of at most 3 MB. A verified Supabase user token is required. Text-Fabric archives run real Text-Fabric and Context-Fabric load cycles; invalid supported archives return 200 with valid=false and reasons. The path field is the uploaded filename. Server paths, loaded corpus names, and legacy conversion job IDs are not accepted by this hosted endpoint.",
         "operationId": "validate_corpus_upload_v1_validate_post",
         "requestBody": {
           "content": {

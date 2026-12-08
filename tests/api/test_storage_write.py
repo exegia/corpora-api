@@ -89,6 +89,12 @@ def test_conversion_artifact_fetch_checks_owner_status_validation_and_key(
     assert content == ARCHIVE
     with pytest.raises(ConversionArtifactNotFound):
         store.fetch(BOB, JOB)
+    with pytest.raises(ConversionArtifactInvalid):
+        artifact_store(conversion_row(result_key=f"conversion-jobs/{JOB}.cusx")).fetch(
+            ALICE, JOB, filename="renamed.corpus"
+        )
+    with pytest.raises(ConversionArtifactInvalid):
+        artifact_store(conversion_row(output_format="cusx")).fetch(ALICE, JOB)
     with pytest.raises(ConversionArtifactNotReady):
         artifact_store(conversion_row(status="running")).fetch(ALICE, JOB)
     with pytest.raises(ConversionArtifactInvalid):
@@ -153,6 +159,12 @@ def test_publish_and_delete_routes_require_user_and_never_accept_paths(
             headers={"Authorization": "Bearer alice-token"},
             json={"job_id": JOB, "path": "/tmp/archive.corpus"},
         )
+        retired = client.post(
+            "/v1/storage",
+            headers={"Authorization": "Bearer alice-token"},
+            json={"job_id": JOB, "filename": "book.cusx"},
+        )
+        assert retired.status_code == 422
         deleted = client.delete(
             "/v1/storage/a-good-corpus.corpus",
             headers={"Authorization": "Bearer alice-token"},
