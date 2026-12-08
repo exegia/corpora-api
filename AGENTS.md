@@ -17,7 +17,7 @@ local CLI sidecar. Keep reusable algorithms, types, and rules in `corpora-core`.
 The deployed application includes a Python FastAPI and FastMCP adapter for the
 `corpora-text-check` executable and TEI, EPUB, and PDF converter packages from
 `exegia/corpora-core`. The root Vercel project runs the pinned core in a container;
-`docs/` is a separate Astro/Fumapress site on Vercel. The shared template automation
+GitHub Pages publishes the central documentation from `exegia/corpora-docs`. The shared template automation
 remains, but only Python at the root and Astro in `docs/` are application stacks here.
 
 ## Do this first
@@ -38,8 +38,8 @@ The converter executables are `CORPORA_TEI_TO_TF_BIN`, `CORPORA_EPUB_TO_TF_BIN`,
 `CORPORA_VALIDATE_BIN` runs bounded user-authenticated archive validation.
 Never forward a client-supplied server path or legacy conversion job ID to it.
 Conversion uploads are bounded to 3 MB and responses to 4 MB; never claim a
-score-gated PDF has Text-Fabric output. The hosted API owns only `api.exegia.co/v1/*`;
-the existing `corpora-py` project retains all other `api.exegia.co` paths.
+score-gated PDF has Text-Fabric output. The Vercel project `corpora-api` owns `api.exegia.co`. Hosted clients use
+`/v1` for the API and `/v1/mcp/` for source-check tools.
 
 ## Commands
 

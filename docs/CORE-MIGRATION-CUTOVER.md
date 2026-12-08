@@ -1,5 +1,7 @@
 # Core migration release and rollback
 
+> Historical cutover record. The production host now belongs directly to `corpora-api`. Use the current [deployment instructions](../README.md#deploying) for routing changes.
+
 The Corpora API owns `https://api.exegia.co/v1/*`. Its production contract is [the versioned OpenAPI](https://api.exegia.co/v1/openapi.json). The unversioned OpenAPI and the 14 operations under `/convert` belong to the existing service. This release changes neither the domain owner nor the routing rules. The [Core guide](https://docs.exegia.co/core) and [CLI guide](https://docs.exegia.co/cli) include request and response examples.
 
 ## Scope and release evidence
