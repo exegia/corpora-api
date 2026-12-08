@@ -3,7 +3,7 @@
 Full rules are in [`AGENTS.md`](../AGENTS.md); this is the short form. This repository is
 Corpora API: FastAPI and FastMCP over the `corpora-core` JSON-lines executable, plus
 bounded TEI, EPUB, and PDF conversion uploads. The API uses Vercel's container runtime;
-the Astro/Fumapress documentation site is a separate project rooted in `docs/`.
+[corpora-docs](https://github.com/exegia/corpora-docs) publishes the API guides.
 `POST /v1/validate` accepts bounded archive uploads with verified user JWT auth.
 It invokes `CORPORA_VALIDATE_BIN`; client paths and legacy job IDs are not valid
 hosted targets.
@@ -23,11 +23,8 @@ Place new conversion and CPU- or GPU-intensive validation in the local CLI sidec
 | Validate skills / instructions | `make agents-check`                                            |
 | Scan for secrets               | `make secrets-scan`                                            |
 
-Root targets detect Python from `pyproject.toml`; `make ci` also installs, type-checks, and
-builds the nested `docs/` site. After changing routes or models, run
-`uv run python scripts/export_openapi.py` and commit `docs/openapi.json`.
-The docs install patches `fumadocs-openapi` 12.6.2 request examples; review
-`docs/scripts/patch-openapi-example.mjs` before upgrading that dependency.
+After changing routes or models, run `uv run python scripts/export_openapi.py` and commit `contracts/openapi.json`.
+Consult the [API documentation](https://docs.exegia.co/api) when working in this repository. Whenever a new feature merges to production, update the API section in [corpora-docs](https://github.com/exegia/corpora-docs) with the shipped behavior and examples. Link the docs change to the production merge and verify the published page.
 The container serves `api.exegia.co` directly. REST and MCP clients use the versioned paths.
 Override a task with `<TASK>_CMD`, e.g. `make test TEST_CMD="..."`.
 `copilot-setup-steps.yml` prepares the same toolchains for the coding agent.
@@ -59,9 +56,8 @@ Override a task with `<TASK>_CMD`, e.g. `make test TEST_CMD="..."`.
 
 ## API guides and QA cleanup
 
-The public guides live in `docs/content/`: `/api` is the onboarding hub and
-`/core/qa-testing` records the shared QA procedure. Keep examples aligned with
-`docs/openapi.json`; a local dummy service token never replaces a Supabase user
+Start with the [API guide](https://docs.exegia.co/api). Keep examples aligned with
+`contracts/openapi.json`; a local dummy service token never replaces a Supabase user
 session. Use dedicated accounts and synthetic corpora for hosted QA. Record exact
 fixture IDs before writes, delete through the product API, verify the receipt,
 retire temporary accounts/sessions, and remove only run-specific credential files.

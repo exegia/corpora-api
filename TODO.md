@@ -32,7 +32,7 @@ change; keep the list short and current.
 
 ## Later
 
-- [ ] Record key decisions as ADRs in `docs/adr/`
+- [ ] Record key decisions as ADRs in `decisions/`
 - [ ] Trim `.github/skills` to the ones your project uses
 - [ ] Add release notes categories or labels you want surfaced in GitHub Releases
 
