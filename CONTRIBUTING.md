@@ -126,7 +126,7 @@ make ci          # all of the above, as CI runs them
 ## Recording decisions
 
 For significant architectural or process decisions, add an Architecture Decision
-Record under `docs/adr/` (optional), for example `docs/adr/0001-use-uv.md`, with
+Record under `decisions/` (optional), for example `decisions/0001-use-uv.md`, with
 context, decision, and consequences. Link it from the PR.
 
 ## Reporting issues

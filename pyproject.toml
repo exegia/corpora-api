@@ -1,6 +1,6 @@
 [project]
 name = "corpora-api"
-version = "1.0.0"
+version = "1.1.0"
 description = "HTTP and MCP interfaces to corpora-core checks and converters"
 readme = "README.md"
 requires-python = ">=3.13"

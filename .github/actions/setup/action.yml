@@ -34,23 +34,14 @@ runs:
           if [ -f "$f" ]; then node_file="$f"; break; fi
         done
 
-        pm=''; cache=''; node="$(flag node)"
-        if [ -f docs/package.json ]; then
-          node=true
-          pm=npm
-          [ -f docs/package-lock.json ] && cache=npm
-        fi
-
         {
           echo "stacks=$stacks"
           echo "tags=$tags"
           echo "python=$(flag python)"
-          echo "node=$node"
+          echo "node=$(flag node)"
           echo "rust=$(flag rust)"
           echo "gpui=$(flag gpui)"
           echo "node_file=$node_file"
-          echo "pm=$pm"
-          echo "cache=$cache"
         } >> "$GITHUB_OUTPUT"
         echo "Detected: ${stacks:-nothing} (${tags:-no flavors})"
 
@@ -61,15 +52,13 @@ runs:
       with:
         enable-cache: true
 
-    # ── Node (Astro docs) ──
+    # ── Node ──
     - name: Set up Node
       if: steps.detect.outputs.node == 'true'
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
       with:
         node-version: ${{ steps.detect.outputs.node_file == '' && 'lts/*' || '' }}
         node-version-file: ${{ steps.detect.outputs.node_file }}
-        cache: ${{ steps.detect.outputs.cache }}
-        cache-dependency-path: docs/package-lock.json
 
     # ── Rust (GPUI) ──
     - name: Set up Rust toolchain
