@@ -1,4 +1,4 @@
-"""Doc4CF HTTP and MCP transport tests with optional real local Supabase."""
+"""Corpus report HTTP and MCP transport tests with optional real local Supabase."""
 
 import asyncio
 import base64
@@ -24,12 +24,12 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.utilities.asgi_transport import StreamingASGITransport, run_asgi_lifespan
 
 from corpora_api.app import app
-from corpora_api.doc4cf_reports import _import_context
+from corpora_api.corpus_reports import _import_context
 
 
 def test_unsigned_report_requests_are_denied():
     with TestClient(app) as api:
-        for path in ("/v1/doc4cf/reports", "/v1/doc4cf/mcp/"):
+        for path in ("/v1/corpus-reports", "/v1/corpus-reports/mcp/"):
             assert api.post(path, json={}).status_code == 401
 
 
@@ -89,7 +89,7 @@ def local_provider(tmp_path):
             "#!/bin/sh\nexec env PYTHONPATH="
             + shlex.quote(str(tmp_path))
             + " "
-            + shlex.quote(os.environ["CORPORA_DOC4CF_BIN"])
+            + shlex.quote(os.environ["CORPORA_REPORT_WORKER_BIN"])
             + ' "$@"\n'
         )
         wrapper.chmod(0o700)
@@ -101,10 +101,10 @@ def local_provider(tmp_path):
 
 
 @pytest.mark.skipif(
-    "DOC4CF_TEST_WORKDIR" not in os.environ, reason="needs local Supabase and worker"
+    "CORPUS_REPORT_TEST_WORKDIR" not in os.environ, reason="needs local Supabase and worker"
 )
-def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
-    work = Path(os.environ["DOC4CF_TEST_WORKDIR"]).resolve(strict=True)
+def test_report_storage_and_transports(monkeypatch, local_provider):
+    work = Path(os.environ["CORPUS_REPORT_TEST_WORKDIR"]).resolve(strict=True)
     env = json.loads(
         subprocess.check_output(
             ["supabase", "status", "--workdir", str(work), "--output-format", "json"]
@@ -146,15 +146,15 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
                 tokens.append({"Authorization": "Bearer " + auth.json()["access_token"]})
             data = io.BytesIO()
             with zipfile.ZipFile(data, "w") as bundle:
-                for path in Path(os.environ["DOC4CF_TEST_TF"]).glob("*.tf"):
+                for path in Path(os.environ["CORPUS_REPORT_TEST_TF"]).glob("*.tf"):
                     bundle.write(path, path.name)
             payload = {
                 "archive_base64": base64.b64encode(data.getvalue()).decode(),
                 "operation": "markdown",
             }
-            worker = os.environ["CORPORA_DOC4CF_BIN"]
+            worker = os.environ["CORPORA_REPORT_WORKER_BIN"]
             with TestClient(app) as api:
-                result = api.post("/v1/doc4cf/reports", headers=tokens[0], json=payload)
+                result = api.post("/v1/corpus-reports", headers=tokens[0], json=payload)
                 assert result.status_code == 200, result.text[:150]
                 assert result.headers["cache-control"] == "private, no-store"
                 report = result.json()
@@ -163,11 +163,11 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
                         out.namelist()
                     )
                 key = report["cache_key"]
-                path = "/v1/doc4cf/reports/" + key
+                path = "/v1/corpus-reports/" + key
                 assert api.get(path, headers=tokens[1]).status_code == 404
                 assert api.get(path, headers=tokens[0]).json() == report
                 wrapper, requests = local_provider
-                monkeypatch.setenv("CORPORA_DOC4CF_BIN", str(wrapper))
+                monkeypatch.setenv("CORPORA_REPORT_WORKER_BIN", str(wrapper))
                 analyze = {
                     **payload,
                     "operation": "analyze",
@@ -175,7 +175,7 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
                     "model": "fixture-model",
                 }
                 headers = {**tokens[0], "X-AI-Api-Key": "local-provider-fixture"}
-                analysis = api.post("/v1/doc4cf/reports", headers=headers, json=analyze)
+                analysis = api.post("/v1/corpus-reports", headers=headers, json=analyze)
                 assert analysis.status_code == 200, analysis.text[:160]
                 assert len(requests) == 2
                 assert all(
@@ -183,15 +183,15 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
                     for auth, req in requests
                 )
                 assert (
-                    api.post("/v1/doc4cf/reports", headers=headers, json=analyze).json()
+                    api.post("/v1/corpus-reports", headers=headers, json=analyze).json()
                     == analysis.json()
                 )
                 assert len(requests) == 2
                 reuse = {**payload, "context_key": analysis.json()["cache_key"]}
                 assert (
-                    api.post("/v1/doc4cf/reports", headers=tokens[1], json=reuse).status_code == 404
+                    api.post("/v1/corpus-reports", headers=tokens[1], json=reuse).status_code == 404
                 )
-                render = api.post("/v1/doc4cf/reports", headers=tokens[0], json=reuse)
+                render = api.post("/v1/corpus-reports", headers=tokens[0], json=reuse)
                 assert render.status_code == 200, render.text[:160]
                 with zipfile.ZipFile(
                     io.BytesIO(base64.b64decode(render.json()["archive_base64"]))
@@ -199,7 +199,7 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
                     assert b"Fixture edition profile" in out.read("dataset.html")
                     assert "relationships.html" in out.namelist()
                 external = {**payload, "context_archive_base64": analysis.json()["archive_base64"]}
-                imported = api.post("/v1/doc4cf/reports", headers=tokens[1], json=external)
+                imported = api.post("/v1/corpus-reports", headers=tokens[1], json=external)
                 assert imported.status_code == 200, imported.text[:160]
                 with zipfile.ZipFile(
                     io.BytesIO(base64.b64decode(imported.json()["archive_base64"]))
@@ -207,16 +207,16 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
                     assert b"Fixture edition profile" in out.read("dataset.html")
                 assert (
                     api.post(
-                        "/v1/doc4cf/reports",
+                        "/v1/corpus-reports",
                         headers=tokens[0],
                         json={**payload, "context_archive_base64": payload["archive_base64"]},
                     ).status_code
                     == 422
                 )
                 assert len(requests) == 2
-                monkeypatch.setenv("CORPORA_DOC4CF_BIN", "/missing")
+                monkeypatch.setenv("CORPORA_REPORT_WORKER_BIN", "/missing")
                 assert (
-                    api.post("/v1/doc4cf/reports", headers=tokens[0], json=payload).json() == report
+                    api.post("/v1/corpus-reports", headers=tokens[0], json=payload).json() == report
                 )
 
             def factory(**kwargs):
@@ -225,7 +225,7 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
             async def check_mcp():
                 async with run_asgi_lifespan(app):
                     transport = StreamableHttpTransport(
-                        url="http://testserver/v1/doc4cf/mcp/",
+                        url="http://testserver/v1/corpus-reports/mcp/",
                         headers=tokens[0],
                         httpx_client_factory=factory,
                     )
@@ -243,7 +243,7 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
                         assert fresh.structured_content["validation_passed"] is True
                         assert fresh.structured_content["cache_key"] != key
 
-            monkeypatch.setenv("CORPORA_DOC4CF_BIN", worker)
+            monkeypatch.setenv("CORPORA_REPORT_WORKER_BIN", worker)
             asyncio.run(check_mcp())
             for headers in ({"apikey": anon}, {"apikey": anon, **tokens[0]}):
                 assert db.get(url + "/rest/v1/doc4cf_reports", headers=headers).status_code in (
@@ -255,7 +255,8 @@ def test_doc4cf_storage_and_transports(monkeypatch, local_provider):
             ).raise_for_status()
             with TestClient(app) as api:
                 assert api.get(path, headers=tokens[0]).status_code == 401
-                assert api.post("/v1/doc4cf/mcp/", headers=tokens[0], json={}).status_code == 401
+                revoked = api.post("/v1/corpus-reports/mcp/", headers=tokens[0], json={})
+                assert revoked.status_code == 401
         finally:
             for user_id in ids:
                 db.delete(url + "/auth/v1/admin/users/" + user_id, headers=admin).raise_for_status()
