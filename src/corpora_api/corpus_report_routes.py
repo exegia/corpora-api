@@ -10,11 +10,11 @@ from fastmcp.server.dependencies import get_http_headers
 from pydantic import BaseModel, ConfigDict, Field
 
 from corpora_api.auth import current_user_id, require_user
-from corpora_api.doc4cf_reports import Operation, generate
-from corpora_api.doc4cf_store import Doc4cfReport, ReportStore
+from corpora_api.corpus_report_store import CorpusReport, ReportStore
+from corpora_api.corpus_reports import Operation, generate
 from corpora_api.tf_check import MAX_ARCHIVE_BYTES
 
-router = APIRouter(prefix="/v1/doc4cf", tags=["doc4cf"])
+router = APIRouter(prefix="/v1/corpus-reports", tags=["corpus-reports"])
 store = ReportStore()
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
@@ -22,7 +22,7 @@ Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 EncodedArchive = Annotated[str, Field(min_length=1, max_length=((MAX_ARCHIVE_BYTES + 2) // 3) * 4)]
 
 
-class Doc4cfRequest(BaseModel):
+class CorpusReportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation: Operation
     archive_base64: EncodedArchive
@@ -32,7 +32,7 @@ class Doc4cfRequest(BaseModel):
     context_archive_base64: EncodedArchive | None = None
 
 
-def _run(owner: str, request: Doc4cfRequest, key: str | None) -> Doc4cfReport:
+def _run(owner: str, request: CorpusReportRequest, key: str | None) -> CorpusReport:
     try:
         data = base64.b64decode(request.archive_base64, validate=True)
         context = (
@@ -55,40 +55,44 @@ def _run(owner: str, request: Doc4cfRequest, key: str | None) -> Doc4cfReport:
     )
 
 
-@router.post("/reports", response_model=Doc4cfReport)
-def create_doc4cf_report(
-    request: Doc4cfRequest,
+def _read(owner: str, cache_key: str) -> CorpusReport:
+    report = store.get(owner, cache_key)
+    if report is None:
+        raise HTTPException(404, "Report not found")
+    return report
+
+
+@router.post("", response_model=CorpusReport)
+def create_corpus_report(
+    request: CorpusReportRequest,
     owner: Annotated[str, Depends(require_user)],
     provider_key: Annotated[str | None, Header(alias="X-AI-Api-Key")] = None,
-) -> Doc4cfReport:
-    """Import a TF ZIP and export the resulting Doc4CF artifacts as a ZIP."""
+) -> CorpusReport:
+    """Import a TF ZIP and export the resulting report artifacts as a ZIP."""
     return _run(owner, request, provider_key)
 
 
-@router.get("/reports/{cache_key}", response_model=Doc4cfReport)
-def read_doc4cf_report(
+@router.get("/{cache_key}", response_model=CorpusReport)
+def read_corpus_report(
     cache_key: Digest, owner: Annotated[str, Depends(require_user)]
-) -> Doc4cfReport:
+) -> CorpusReport:
     """Retrieve an immutable report owned by the signed-in user."""
-    report = store.get(owner, cache_key)
-    if report is None:
-        raise HTTPException(404, "Doc4CF report not found")
-    return report
+    return _read(owner, cache_key)
 
 
 def register_tools(server: FastMCP) -> None:
     def owner() -> str:
         user = current_user_id.get()
         if not user:
-            raise ValueError("Use the signed-in /v1/doc4cf/mcp/ endpoint")
+            raise ValueError("Use the signed-in /v1/corpus-reports/mcp/ endpoint")
         return user
 
     @server.tool
-    def create_corpus_report(request: Doc4cfRequest) -> Doc4cfReport:
-        """Import a TF ZIP and export a private Doc4CF report."""
+    def create_corpus_report(request: CorpusReportRequest) -> CorpusReport:
+        """Import a TF ZIP and export a private corpus report."""
         return _run(owner(), request, get_http_headers().get("x-ai-api-key"))
 
     @server.tool
-    def read_corpus_report(cache_key: Digest) -> Doc4cfReport:
-        """Export a saved Doc4CF report for the current user."""
-        return read_doc4cf_report(cache_key, owner())
+    def read_corpus_report(cache_key: Digest) -> CorpusReport:
+        """Export a saved corpus report for the current user."""
+        return _read(owner(), cache_key)
