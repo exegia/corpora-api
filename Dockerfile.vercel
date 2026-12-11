@@ -1,6 +1,6 @@
 FROM rust:1.91-bookworm AS core-builder
 
-ARG CORPORA_CORE_REF=180bda7c9a32b5898b77c966a1dd30f9a157d182
+ARG CORPORA_CORE_REF=e5eca154f8aff32bc3f7a0326f1f92884f5a94d9
 RUN git clone https://github.com/exegia/corpora-core.git /core
 WORKDIR /core
 RUN git checkout "$CORPORA_CORE_REF" && \
@@ -15,7 +15,7 @@ RUN apt-get update && \
       tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-heb && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=core-builder /core/packages/doc4cf-tools /opt/corpora-report-worker/packages/doc4cf-tools
+COPY --from=core-builder /core/packages/report-worker /opt/corpora-report-worker/packages/report-worker
 COPY --from=core-builder /core/generated/python /opt/corpora-report-worker/generated/python
 COPY --from=core-builder /core/target/release/corpora-text-check /usr/local/bin/corpora-text-check
 COPY --from=core-builder /core/target/release/corpora-epub-check /usr/local/bin/corpora-epub-check
@@ -28,7 +28,7 @@ COPY --from=core-builder /core/crates/corpora-core/tools/dictionaries.lock.json 
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN pip install --no-cache-dir uv && \
-    uv sync --locked --project /opt/corpora-report-worker/packages/doc4cf-tools --no-dev --no-editable && \
+    uv sync --locked --project /opt/corpora-report-worker/packages/report-worker --no-dev --no-editable && \
     uv sync --locked --no-dev --no-editable && \
     uv pip install --no-editable --python /app/.venv/bin/python \
       /opt/core-packages/tei-to-tf \
@@ -45,7 +45,7 @@ ENV CORPORA_PDF_TO_TF_BIN=/app/.venv/bin/pdf-to-tf
 ENV CORPORA_EPUB_CHECK_BIN=/usr/local/bin/corpora-epub-check
 ENV CORPORA_PDF_EXTRACT_BIN=/usr/local/bin/corpora-pdf-extract
 ENV CORPORA_VALIDATE_BIN=/app/.venv/bin/corpora-validate
-ENV CORPORA_REPORT_WORKER_BIN=/opt/corpora-report-worker/packages/doc4cf-tools/.venv/bin/corpora-doc4cf
+ENV CORPORA_REPORT_WORKER_BIN=/opt/corpora-report-worker/packages/report-worker/.venv/bin/corpora-report-worker
 ENV CORPORA_DICTIONARIES_DIR=/usr/local/share/corpora-dictionaries
 ENV PATH="/app/.venv/bin:${PATH}"
 ENV HOME=/tmp

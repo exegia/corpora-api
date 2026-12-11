@@ -5,14 +5,8 @@ from contextlib import contextmanager
 from uuid import uuid4
 
 import httpx
-from corpora_schema_types.doc4cf import Doc4cfReport
+from corpora_schema_types.corpus_reports import CorpusReport
 from fastapi import HTTPException
-
-
-# The pinned corpora-core revision still generates this model under its old name.
-# Replace with `from corpora_schema_types.corpus_reports import CorpusReport` at the pin bump.
-class CorpusReport(Doc4cfReport):
-    pass
 
 
 class ReportStore:
