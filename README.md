@@ -497,11 +497,11 @@ Supabase start JSON file, `CORPORA_EPUB_E2E_SOURCE` to a valid EPUB and
 `CORPORA_EPUB_E2E_CLI` to the matching CLI executable. Make the Core checker and
 converter available to the CLI and run `uv run pytest -q tests/api/test_epub_sidecar_handoff.py`.
 
-## Private Doc4CF reports
+## Private corpus reports
 
-Connect an MCP client to `/v1/doc4cf/mcp/` with an active Supabase user bearer token. Use `create_corpus_report` to import a TF ZIP and `read_corpus_report` to retrieve the saved export. HTTP clients can use `POST /v1/doc4cf/reports` and `GET /v1/doc4cf/reports/{cache_key}`. Reports are stored per owner after applying the Doc4CF reports migration.
+Connect an MCP client to `/v1/corpus-reports/mcp/` with an active Supabase user bearer token. Use `create_corpus_report` to import a TF ZIP and `read_corpus_report` to retrieve the saved export. HTTP clients can use `POST /v1/corpus-reports` and `GET /v1/corpus-reports/{cache_key}`. Reports are stored per owner after applying the reports migration.
 
-The Doc4CF worker and generated report types share a separate core revision. The existing converter tools retain their established pin. The Docker build installs Doc4CF in a separate Python 3.13 environment because its Context-Fabric dependency differs from the API validator.
+The report worker and generated report types share a separate core revision. The existing converter tools retain their established pin. The Docker build installs the report worker in a separate Python 3.13 environment because its Context-Fabric dependency differs from the API validator. Set `CORPORA_REPORT_WORKER_BIN` to the worker executable; it defaults to `corpora-report-worker` on `PATH`.
 
 ## Curation threads
 

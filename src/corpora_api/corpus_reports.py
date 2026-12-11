@@ -1,4 +1,4 @@
-"""Generate a portable Doc4CF report from one bounded TF archive."""
+"""Generate a portable corpus report from one bounded TF archive."""
 
 import base64
 import hashlib
@@ -19,7 +19,7 @@ from typing import Literal, get_args
 from fastapi import HTTPException
 
 from corpora_api.corpus_archive_inventory import CorpusInventoryError, inventory_corpus_archive
-from corpora_api.doc4cf_store import Doc4cfReport, ReportStore
+from corpora_api.corpus_report_store import CorpusReport, ReportStore
 from corpora_api.tf_check import MAX_ARCHIVE_BYTES, MAX_FILES, MAX_UNPACKED_BYTES
 
 Operation = Literal["inventory", "validate-tei", "site", "markdown", "analyze"]
@@ -77,7 +77,7 @@ def _stage(data: bytes, directory: Path) -> None:
 
 
 def _import_context(data: bytes, target: Path) -> None:
-    # Doc4CF validates the three JSON records and their inventory digests before use.
+    # The worker validates the three JSON records and their inventory digests before use.
     names = {"dataset_context.json", "feature_families.json", "feature_relationships.json"}
     try:
         inventory_corpus_archive(data)
@@ -91,7 +91,7 @@ def _import_context(data: bytes, target: Path) -> None:
             for name in names:
                 (target / name).write_bytes(source.read(name))
     except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
-        raise HTTPException(422, "Invalid Doc4CF context archive") from exc
+        raise HTTPException(422, "Invalid report context archive") from exc
 
 
 def _pack(output: Path) -> str:
@@ -100,16 +100,16 @@ def _pack(output: Path) -> str:
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
         for index, path in enumerate(output.rglob("*")):
             if index > MAX_FILES * 4 or path.is_symlink():
-                raise HTTPException(413, "Doc4CF output exceeds export limits")
+                raise HTTPException(413, "Report output exceeds export limits")
             if path.is_file():
                 total += path.stat().st_size
                 if total > MAX_UNPACKED_BYTES:
-                    raise HTTPException(413, "Doc4CF output exceeds export limits")
+                    raise HTTPException(413, "Report output exceeds export limits")
                 archive.write(path, path.relative_to(output))
                 if stream.tell() > MAX_ARCHIVE_BYTES:
-                    raise HTTPException(413, "Doc4CF output exceeds export limits")
+                    raise HTTPException(413, "Report output exceeds export limits")
     if len(stream.getvalue()) > MAX_ARCHIVE_BYTES:
-        raise HTTPException(413, "Doc4CF output exceeds export limits")
+        raise HTTPException(413, "Report output exceeds export limits")
     return base64.b64encode(stream.getvalue()).decode("ascii")
 
 
@@ -123,7 +123,7 @@ def generate(
     provider_key: str | None = None,
     context_key: str | None = None,
     context_archive: bytes | None = None,
-) -> Doc4cfReport:
+) -> CorpusReport:
     if any((model, provider, provider_key)) or operation == "analyze":
         if (
             not model
@@ -142,7 +142,7 @@ def generate(
     if context_key:
         context = store.get(owner, context_key)
         if context is None:
-            raise HTTPException(404, "Doc4CF report not found")
+            raise HTTPException(404, "Report not found")
         if context.operation != "analyze" or context.source_digest != digest:
             raise HTTPException(409, "Context must come from analysis of this archive")
         context_archive = base64.b64decode(context.archive_base64)
@@ -156,7 +156,7 @@ def generate(
     if cached:
         return cached
     if not _WORKERS.acquire(blocking=False):
-        raise HTTPException(429, "Doc4CF workers are busy", headers={"Retry-After": "3"})
+        raise HTTPException(429, "Report workers are busy", headers={"Retry-After": "3"})
     try:
         with store.reserve(owner, key):
             cached = store.get(owner, key)
@@ -181,10 +181,10 @@ def generate(
 def _generate(
     store, owner, data, operation, provider, model, provider_key, digest, key, context_archive
 ):
-    binary = shutil.which(os.environ.get("CORPORA_DOC4CF_BIN", "corpora-doc4cf"))
+    binary = shutil.which(os.environ.get("CORPORA_REPORT_WORKER_BIN", "corpora-report-worker"))
     if not binary:
-        raise HTTPException(503, "Doc4CF worker is unavailable")
-    with tempfile.TemporaryDirectory(prefix="doc4cf-") as tmp:
+        raise HTTPException(503, "Report worker is unavailable")
+    with tempfile.TemporaryDirectory(prefix="corpus-report-") as tmp:
         base = Path(tmp)
         source, output = base / "tf", base / "result"
         source.mkdir()
@@ -192,7 +192,7 @@ def _generate(
         env = {"PATH": os.defpath, "HOME": tmp, "TMPDIR": tmp, "PYTHONNOUSERSITE": "1"}
         cmd = [
             sys.executable,
-            str(Path(__file__).with_name("doc4cf_worker.py")),
+            str(Path(__file__).with_name("corpus_report_worker.py")),
             binary,
             _OPERATION_NAMES[operation],
             str(source),
@@ -204,8 +204,8 @@ def _generate(
             _import_context(context_archive, context_dir)
             cmd.extend(["--context-dir", str(context_dir)])
         if model and provider and provider_key:
-            env["DOC4CF_REQUEST_MODEL"] = model
-            env["DOC4CF_REQUEST_PROVIDER"] = provider
+            env["CORPUS_REPORT_REQUEST_MODEL"] = model
+            env["CORPUS_REPORT_REQUEST_PROVIDER"] = provider
             env[PROVIDER_KEYS[provider]] = provider_key
         with subprocess.Popen(
             cmd,
@@ -219,13 +219,13 @@ def _generate(
                 code = proc.wait(timeout=90)
             except subprocess.TimeoutExpired as exc:
                 os.killpg(proc.pid, signal.SIGKILL)
-                raise HTTPException(504, "Doc4CF operation timed out") from exc
+                raise HTTPException(504, "Report operation timed out") from exc
         passed = None
         if operation == "validate-tei" and (output / "verdict.json").is_file():
             passed = json.loads((output / "verdict.json").read_bytes())["passed"]
         if code and not (code == 1 and passed is False):
-            raise HTTPException(422, "Doc4CF could not process this dataset")
-        report = Doc4cfReport(
+            raise HTTPException(422, "Report worker could not process this dataset")
+        report = CorpusReport(
             cache_key=key,
             source_digest=digest,
             operation=operation,
