@@ -9,6 +9,12 @@ from corpora_schema_types.doc4cf import Doc4cfReport
 from fastapi import HTTPException
 
 
+# The pinned corpora-core revision still generates this model under its old name.
+# Replace with `from corpora_schema_types.corpus_reports import CorpusReport` at the pin bump.
+class CorpusReport(Doc4cfReport):
+    pass
+
+
 class ReportStore:
     def __init__(self, client: httpx.Client | None = None):
         self.client = client or httpx.Client(timeout=30)
@@ -18,7 +24,7 @@ class ReportStore:
         url = os.getenv("SUPABASE_URL") or (f"https://{ref}.supabase.co" if ref else "")
         key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
         if not url or not key:
-            raise HTTPException(503, "Doc4CF storage is unavailable")
+            raise HTTPException(503, "Report storage is unavailable")
         headers = {
             "apikey": key,
             "Authorization": f"Bearer {key}",
@@ -30,7 +36,7 @@ class ReportStore:
             )
             response.raise_for_status()
         except httpx.HTTPError as error:
-            raise HTTPException(503, "Doc4CF storage is unavailable") from error
+            raise HTTPException(503, "Report storage is unavailable") from error
         return response
 
     @contextmanager
@@ -58,7 +64,7 @@ class ReportStore:
                 },
             )
 
-    def get(self, owner: str, key: str) -> Doc4cfReport | None:
+    def get(self, owner: str, key: str) -> CorpusReport | None:
         rows = self._request(
             "GET",
             params={
@@ -68,9 +74,9 @@ class ReportStore:
                 "select": "cache_key,source_digest,operation,archive_base64,validation_passed",
             },
         ).json()
-        return Doc4cfReport.model_validate(rows[0]) if rows else None
+        return CorpusReport.model_validate(rows[0]) if rows else None
 
-    def save(self, owner: str, report: Doc4cfReport) -> Doc4cfReport:
+    def save(self, owner: str, report: CorpusReport) -> CorpusReport:
         self._request(
             "POST",
             params={"on_conflict": "owner_id,cache_key"},
@@ -78,5 +84,5 @@ class ReportStore:
         )
         stored = self.get(owner, report.cache_key)
         if stored is None:
-            raise HTTPException(503, "Doc4CF result could not be retrieved")
+            raise HTTPException(503, "Report could not be retrieved")
         return stored
