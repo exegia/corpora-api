@@ -53,6 +53,11 @@ Override a task with `<TASK>_CMD`, e.g. `make test TEST_CMD="..."`.
 - `gitleaks` runs as a pre-commit hook and as the required `Secret Scan` workflow. Never use
   `--no-verify`; if it fires, remove the secret and rotate it.
 - Do not commit `.claude/`, `.agents/`, `.codex/`, `.worktrees/` or workflow logs.
+- `corpora-core` is private: CI reads it through the `setup` action's read-only App token. Never put a
+  core token in a URL, a Dockerfile or a committed file, and keep the shared uv cache off.
+- The container starts from `core:<core commit>`, built by `core-image.yml` from `Dockerfile.core`. Run
+  that workflow for a new core commit before pinning it. It also starts the API image and checks
+  `/v1/health`; preview URLs answer 404 by design, so do not use them to test a container.
 
 ## API guides and QA cleanup
 

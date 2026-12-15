@@ -35,7 +35,7 @@ and commit the updated `contracts/openapi.json`. `make ci` checks it against Fas
 Set `CORPORA_TEXT_CHECK_BIN` for real-core integration tests; spelling requires
 `CORPORA_DICTIONARIES_DIR`. Never edit core reports or simulate core checks in production.
 The converter executables are `CORPORA_TEI_TO_TF_BIN`, `CORPORA_EPUB_TO_TF_BIN`,
-`CORPORA_PDF_TO_TF_BIN`, `CORPORA_EPUB_CHECK_BIN`, and `CORPORA_PDF_EXTRACT_BIN`.
+`CORPORA_PDF_TO_TF_BIN`, `CORPORA_EPUB_CHECK_BIN`, `CORPORA_PDF_EXTRACT_BIN`, and `CORPORA_SEGMENT_BIN`.
 `CORPORA_VALIDATE_BIN` runs bounded user-authenticated archive validation.
 Never forward a client-supplied server path or legacy conversion job ID to it.
 Conversion uploads are bounded to 3 MB and responses to 4 MB; never claim a
@@ -108,6 +108,15 @@ runners. Each stack has a skill with the conventions and pitfalls.
 - Promotion skips matching `dev` and `next` trees. The release job builds `dist/` first and attaches
   its files while creating the release, before immutability locks the published assets.
 - Required checks: `guard`, `check`, `Detect hardcoded secrets`.
+- `corpora-core` is private. In CI the `setup` action reads it with a one-hour, read-only token from the
+  automation App, held by the install step only. Jobs that need core let that action install, and
+  fork or Dependabot PRs cannot install. Locally you need read access to `exegia/corpora-core`.
+- Vercel cannot read core. `core-image.yml` builds `Dockerfile.core` and pushes `core:<core commit>` to
+  the Vercel Container Registry; `Dockerfile.vercel` starts from it. Run **Core image** with a new
+  commit before you pin it, and change `CORPORA_CORE_REF` and `pyproject.toml` together.
+- Preview deployments cannot be reached: the Vercel route "Canonical API domain" answers 404 for every
+  host but `api.exegia.co`. To check a container before release, rely on **Core image**, which starts
+  the API image, asks for `/v1/health` and checks the Rust tools' libraries.
 
 If this file and the automation disagree, `.github/BRANCH-AND-RELEASE-POLICY.md` (rules),
 `.github/LIFECYCLE.md` (stages) and `.github/WORKFLOW.md` (operations) win.
@@ -119,7 +128,7 @@ If this file and the automation disagree, `.github/BRANCH-AND-RELEASE-POLICY.md`
 | `makefile`                                                          | The one entry point: every dev and CI step is a target                                               |
 | `scripts/`                                                          | `stack.sh` runner, `version.sh`, `semver.sh`, `release.sh`, `secrets.sh`, ...                        |
 | `tests/template/`                                                   | Tests for those scripts (`make selftest`)                                                            |
-| `.github/workflows/`                                                | `pr`, `secret-scan`, `security`, `promote`, `next`, `pr-merged`, `release`, `publish`, `matrix`, ... |
+| `.github/workflows/`                                                | `pr`, `secret-scan`, `security`, `promote`, `next`, `pr-merged`, `release`, `publish`, `matrix`, `core-image`, ... |
 | `.github/actions/setup/`                                            | Composite action: detect stacks, install only their toolchains                                       |
 | `.github/rulesets/`, `settings.yml`                                 | Branch/tag protection and repo settings as code                                                      |
 | `.github/skills/`                                                   | Agent skills (single source of truth)                                                                |
