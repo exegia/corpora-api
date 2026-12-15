@@ -1,12 +1,13 @@
 FROM rust:1.91-bookworm AS core-builder
 
-ARG CORPORA_CORE_REF=e5eca154f8aff32bc3f7a0326f1f92884f5a94d9
+ARG CORPORA_CORE_REF=d0df975dbce5f35505ef34bda60ee27646e4044d
 RUN git clone https://github.com/exegia/corpora-core.git /core
 WORKDIR /core
 RUN git checkout "$CORPORA_CORE_REF" && \
     cargo build --locked --release -p corpora-core --features spellcheck --bin corpora-text-check && \
     cargo build --locked --release -p corpora-convert --bin corpora-epub-check && \
-    cargo build --locked --release -p corpora-pdf --bin corpora-pdf-extract
+    cargo build --locked --release -p corpora-pdf --bin corpora-pdf-extract && \
+    cargo build --locked --release -p corpora-core --features segment --bin corpora-segment
 
 FROM python:3.13-slim-bookworm
 RUN apt-get update && \
@@ -20,6 +21,9 @@ COPY --from=core-builder /core/generated/python /opt/corpora-report-worker/gener
 COPY --from=core-builder /core/target/release/corpora-text-check /usr/local/bin/corpora-text-check
 COPY --from=core-builder /core/target/release/corpora-epub-check /usr/local/bin/corpora-epub-check
 COPY --from=core-builder /core/target/release/corpora-pdf-extract /usr/local/bin/corpora-pdf-extract
+COPY --from=core-builder /core/target/release/corpora-segment /usr/local/bin/corpora-segment
+# tei-to-tf's build reads the document types from ../../contracts beside the package.
+COPY --from=core-builder /core/contracts/document-types /opt/contracts/document-types
 COPY --from=core-builder /core/packages/tei-to-tf /opt/core-packages/tei-to-tf
 COPY --from=core-builder /core/packages/epub-to-tf /opt/core-packages/epub-to-tf
 COPY --from=core-builder /core/packages/pdf-to-tf /opt/core-packages/pdf-to-tf
@@ -37,13 +41,15 @@ RUN pip install --no-cache-dir uv && \
     python /tmp/dictionaries/install_dictionaries.py \
       --output /usr/local/share/corpora-dictionaries && \
     rm -rf /tmp/dictionaries && \
-    /app/.venv/bin/python -c "import tei_to_tf, epub_to_tf, pdf_to_tf, corpus_validate"
+    /app/.venv/bin/python -c "import tei_to_tf, epub_to_tf, pdf_to_tf, corpus_validate" && \
+    /app/.venv/bin/python -c "from importlib.resources import files; assert any(files('tei_to_tf').joinpath('document_types').iterdir())"
 ENV CORPORA_TEXT_CHECK_BIN=/usr/local/bin/corpora-text-check
 ENV CORPORA_TEI_TO_TF_BIN=/app/.venv/bin/tei-to-tf
 ENV CORPORA_EPUB_TO_TF_BIN=/app/.venv/bin/epub-to-tf
 ENV CORPORA_PDF_TO_TF_BIN=/app/.venv/bin/pdf-to-tf
 ENV CORPORA_EPUB_CHECK_BIN=/usr/local/bin/corpora-epub-check
 ENV CORPORA_PDF_EXTRACT_BIN=/usr/local/bin/corpora-pdf-extract
+ENV CORPORA_SEGMENT_BIN=/usr/local/bin/corpora-segment
 ENV CORPORA_VALIDATE_BIN=/app/.venv/bin/corpora-validate
 ENV CORPORA_REPORT_WORKER_BIN=/opt/corpora-report-worker/packages/report-worker/.venv/bin/corpora-report-worker
 ENV CORPORA_DICTIONARIES_DIR=/usr/local/share/corpora-dictionaries

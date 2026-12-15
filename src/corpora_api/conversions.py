@@ -52,6 +52,7 @@ class ConversionBridge:
         pdf_bin: str | None = None,
         epub_checker: str | None = None,
         pdf_extractor: str | None = None,
+        segmenter: str | None = None,
     ) -> None:
         self.tei_bin = tei_bin or os.getenv("CORPORA_TEI_TO_TF_BIN", "tei-to-tf")
         self.epub_bin = epub_bin or os.getenv("CORPORA_EPUB_TO_TF_BIN", "epub-to-tf")
@@ -62,6 +63,8 @@ class ConversionBridge:
         self.pdf_extractor = pdf_extractor or os.getenv(
             "CORPORA_PDF_EXTRACT_BIN", "corpora-pdf-extract"
         )
+        # Core's segmenter adds words to TEI; PDF needs it, TEI only when it has none.
+        self.segmenter = segmenter or os.getenv("CORPORA_SEGMENT_BIN", "corpora-segment")
 
     def convert(
         self,
@@ -175,6 +178,8 @@ class ConversionBridge:
                 str(MAX_UPLOAD_BYTES),
                 "--max-total-bytes",
                 str(MAX_UPLOAD_BYTES),
+                "--segmenter",
+                self.segmenter,
             ]
             if witness:
                 command.extend(("--witness", witness))
@@ -201,6 +206,8 @@ class ConversionBridge:
             output.name,
             "--extractor",
             self.pdf_extractor,
+            "--segmenter",
+            self.segmenter,
             "--languages",
             languages,
             "--max-pages",
