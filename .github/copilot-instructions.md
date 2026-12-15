@@ -83,6 +83,6 @@ The Thread persistence workflow runs the draft and thread lifecycle tests with a
 fresh local Supabase stack, including owner isolation, message retries, restart
 and session revocation. Its setup uses the reviewed baseline and forward migrations.
 
-Database migrations and fresh-install tooling live in [corpora-data](https://github.com/exegia/corpora-data). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI reads that revision with a read-only GitHub App token and tests against a disposable Supabase instance. To verify a production release, run `gh workflow run ai-threads.yml --ref main`.
+Database migrations and fresh-install tooling live in [corpora-data](https://github.com/exegia/corpora-data). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI reads that revision with a read-only GitHub App token, installs dependencies (corpora-core included) through the `setup` action, and tests against a disposable Supabase instance. To verify a production release, run `gh workflow run ai-threads.yml --ref main`.
 
 Exercise EPUB sidecar changes with the [local handoff test](../README.md#local-epub-handoff) against the pinned schema and its private `epub-sidecar-bundles` bucket.
