@@ -513,4 +513,4 @@ section scope. Chat continues to return 501. Apply the owned-thread migration be
 deploying these routes. The thread lifecycle CI job exercises all seven operations on
 a disposable Supabase instance.
 
-Database migrations and fresh-install tooling live in [corpora-data](https://github.com/exegia/corpora-data). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI reads that revision with a read-only GitHub App token and tests against a disposable Supabase instance. To verify a production release, run `gh workflow run ai-threads.yml --ref main`.
+Database migrations and fresh-install tooling live in [corpora-data](https://github.com/exegia/corpora-data). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI reads that revision with a read-only GitHub App token, installs dependencies (corpora-core included) through the `setup` action, and tests against a disposable Supabase instance. To verify a production release, run `gh workflow run ai-threads.yml --ref main`.
