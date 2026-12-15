@@ -114,6 +114,9 @@ runners. Each stack has a skill with the conventions and pitfalls.
 - Vercel cannot read core. `core-image.yml` builds `Dockerfile.core` and pushes `core:<core commit>` to
   the Vercel Container Registry; `Dockerfile.vercel` starts from it. Run **Core image** with a new
   commit before you pin it, and change `CORPORA_CORE_REF` and `pyproject.toml` together.
+- Preview deployments cannot be reached: the Vercel route "Canonical API domain" answers 404 for every
+  host but `api.exegia.co`. To check a container before release, rely on **Core image**, which starts
+  the API image, asks for `/v1/health` and checks the Rust tools' libraries.
 
 If this file and the automation disagree, `.github/BRANCH-AND-RELEASE-POLICY.md` (rules),
 `.github/LIFECYCLE.md` (stages) and `.github/WORKFLOW.md` (operations) win.
