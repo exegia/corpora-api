@@ -10,7 +10,12 @@ Consult the [API documentation](https://docs.exegia.co/api) when working in this
 When placing new backend work, run conversion and compute-intensive validation in the local CLI sidecar. Use the API for authenticated job tracking and persistence. See the [backend project brief](https://docs.exegia.co/backend).
 
 The root `Dockerfile.vercel` builds the pinned core checks, TEI/EPUB/PDF
-converters, OCR tools, and dictionaries on Vercel's container runtime. The API
+converters, OCR tools, and dictionaries on Vercel's container runtime. Core is
+private, and Vercel's build can neither read it nor pass a secret to a Dockerfile.
+`core-image.yml` therefore builds `Dockerfile.core` in GitHub Actions and pushes
+`vcr.vercel.com/corpora-apps/corpora-api/core:<core commit>`; `Dockerfile.vercel`
+starts from that image and installs the two core Python packages from it. Run the
+**Core image** workflow with a new commit before pinning it. The API
 project serves `/v1/*` at its own Vercel origin. A project route on the existing
 `corpora-py` project forwards only `api.exegia.co/v1/*`; do not move the whole
 domain or alter its older `/convert`, `/ingest`, or `/health` routes. Set
@@ -66,6 +71,11 @@ Every job that installs passes the two App secrets to the action. Both are **org
 and cannot install; their `test` job fails at `make install`. The uv cache is not shared between runs:
 this repository is public and the cache would hold core's source.
 
+`core-image.yml` pushes to the Vercel Container Registry without a stored credential: it exchanges
+GitHub's OIDC token under a registry policy on the Vercel team (read and write, limited to
+`exegia/corpora-api` and the `corpora-api` project). It needs the repository variable `VERCEL_TEAM_ID`;
+without it the workflow builds and checks the images and pushes nothing.
+
 The GitHub App needs **Contents: write**, **Pull requests: write**, **Workflows: write** and **Metadata: read**.
 The App must be the actor that creates tags: tags pushed with `GITHUB_TOKEN` do not start `publish.yml`, and PRs
 opened with it never get their required checks.
@@ -78,6 +88,7 @@ Variables:
 | `MATRIX_RUNNERS`                                           | Runners for `matrix.yml` (default ubuntu + macOS)                        |
 | `XCODE_SCHEME`, `XCODE_DESTINATION`, `XCODE_UITEST_TARGET` | Swift/Xcode builds, tests and UI tests                                   |
 | `VERSION_CMD`                                              | Replaces `scripts/version.sh set` at release cut (monorepos)             |
+| `VERCEL_TEAM_ID`                                           | Vercel team id; lets `core-image.yml` push the core image                |
 | `PUBLISH_PYPI`, `PUBLISH_NPM`, `PUBLISH_CRATES`            | `true` enables that publish job                                          |
 | `EAS_BUILD_PROFILE`                                        | Queues an EAS build for that profile                                     |
 | `PREVIEW_DEPLOY_COMMAND`, `DEPLOY_COMMAND`                 | Shell run after `next` pushes / production tags                          |

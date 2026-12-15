@@ -1,0 +1,116 @@
+name: Core image
+
+# The API container includes tools and packages from the private exegia/corpora-core.
+# Vercel's build cannot read that repository and passes no secret to a Dockerfile, so
+# this workflow builds them (Dockerfile.core) and pushes the result to the team's
+# Vercel Container Registry, tagged with the core commit. Dockerfile.vercel starts
+# from that image.
+#
+# For a new core commit, run this workflow with `ref` first and change the pin after:
+# Vercel builds a pushed commit at once and fails if the image is not there yet.
+# A push that touches either Dockerfile builds the pinned commit again and then
+# builds the API image from it, as Vercel will.
+#
+# The registry login uses GitHub's OIDC token against a policy on the Vercel team,
+# so no Vercel credential is stored. Until `VERCEL_TEAM_ID` is set the image is
+# built and checked but not pushed.
+
+on:
+  push:
+    paths:
+      - Dockerfile.core
+      - Dockerfile.vercel
+      - .github/workflows/core-image.yml
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Full corpora-core commit to build. Empty builds the commit Dockerfile.vercel pins.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-image-${{ github.ref }}-${{ inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write # exchanged for a short-lived registry token
+    env:
+      REPOSITORY: vcr.vercel.com/corpora-apps/corpora-api/core
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read the core commit
+        id: core
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          pinned="$(sed -n 's/^ARG CORPORA_CORE_REF=//p' Dockerfile.vercel)"
+          ref="${INPUT_REF:-$pinned}"
+          if ! [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::'$ref' is not a full commit id"
+            exit 1
+          fi
+          {
+            echo "ref=$ref"
+            echo "image=$REPOSITORY:$ref"
+            if [ "$ref" = "$pinned" ]; then echo "pinned=true"; else echo "pinned=false"; fi
+          } >> "$GITHUB_OUTPUT"
+
+      # Limited to one repository and to reading it; lasts one hour.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: core-token
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          owner: exegia
+          repositories: corpora-core
+          permission-contents: read
+
+      - name: Build the core image
+        env:
+          CORE_TOKEN: ${{ steps.core-token.outputs.token }}
+          REF: ${{ steps.core.outputs.ref }}
+          IMAGE: ${{ steps.core.outputs.image }}
+        run: |
+          docker build \
+            --file Dockerfile.core \
+            --secret id=core_token,env=CORE_TOKEN \
+            --build-arg "CORPORA_CORE_REF=$REF" \
+            --tag "$IMAGE" \
+            .
+
+      - name: Log in to the Vercel Container Registry
+        if: ${{ vars.VERCEL_TEAM_ID != '' }}
+        uses: vercel/vcr-action/login@6888f841cb0d2255ef9dab40f068cba07234ef47 # v1.1.0
+        with:
+          team: ${{ vars.VERCEL_TEAM_ID }}
+
+      - name: Push the core image
+        if: ${{ vars.VERCEL_TEAM_ID != '' }}
+        env:
+          IMAGE: ${{ steps.core.outputs.image }}
+        run: docker push "$IMAGE"
+
+      - name: Note that the image was not pushed
+        if: ${{ vars.VERCEL_TEAM_ID == '' }}
+        run: |
+          {
+            echo "### Core image not pushed"
+            echo
+            echo "The repository variable \`VERCEL_TEAM_ID\` is not set, so the image was built and checked only."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The local image has the name Dockerfile.vercel starts from, so this is the
+      # build Vercel runs, without the registry.
+      - name: Build the API image from it
+        if: ${{ steps.core.outputs.pinned == 'true' }}
+        run: docker build --pull=false --file Dockerfile.vercel --tag corpora-api:check .

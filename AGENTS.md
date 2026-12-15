@@ -111,6 +111,9 @@ runners. Each stack has a skill with the conventions and pitfalls.
 - `corpora-core` is private. In CI the `setup` action reads it with a one-hour, read-only token from the
   automation App, held by the install step only. Jobs that need core let that action install, and
   fork or Dependabot PRs cannot install. Locally you need read access to `exegia/corpora-core`.
+- Vercel cannot read core. `core-image.yml` builds `Dockerfile.core` and pushes `core:<core commit>` to
+  the Vercel Container Registry; `Dockerfile.vercel` starts from it. Run **Core image** with a new
+  commit before you pin it, and change `CORPORA_CORE_REF` and `pyproject.toml` together.
 
 If this file and the automation disagree, `.github/BRANCH-AND-RELEASE-POLICY.md` (rules),
 `.github/LIFECYCLE.md` (stages) and `.github/WORKFLOW.md` (operations) win.
@@ -122,7 +125,7 @@ If this file and the automation disagree, `.github/BRANCH-AND-RELEASE-POLICY.md`
 | `makefile`                                                          | The one entry point: every dev and CI step is a target                                               |
 | `scripts/`                                                          | `stack.sh` runner, `version.sh`, `semver.sh`, `release.sh`, `secrets.sh`, ...                        |
 | `tests/template/`                                                   | Tests for those scripts (`make selftest`)                                                            |
-| `.github/workflows/`                                                | `pr`, `secret-scan`, `security`, `promote`, `next`, `pr-merged`, `release`, `publish`, `matrix`, ... |
+| `.github/workflows/`                                                | `pr`, `secret-scan`, `security`, `promote`, `next`, `pr-merged`, `release`, `publish`, `matrix`, `core-image`, ... |
 | `.github/actions/setup/`                                            | Composite action: detect stacks, install only their toolchains                                       |
 | `.github/rulesets/`, `settings.yml`                                 | Branch/tag protection and repo settings as code                                                      |
 | `.github/skills/`                                                   | Agent skills (single source of truth)                                                                |
