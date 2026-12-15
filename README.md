@@ -457,7 +457,7 @@ After changing Python routes or models, run `uv run python scripts/export_openap
 
 ## Deploying
 
-The root `Dockerfile.vercel` builds a pinned commit of `corpora-core`, its four Rust executables (the text checker, the EPUB checker, the PDF extractor and the segmenter), the converter packages, OCR system tools, and pinned dictionaries. Vercel selects its container runtime from this file. Set `CORPORA_API_TOKEN` on the API project before public deployment. GitHub Pages serves the central reference at [docs.exegia.co/api](https://docs.exegia.co/api/).
+The root `Dockerfile.vercel` builds the API container from a pinned commit of `corpora-core`: its four Rust executables (the text checker, the EPUB checker, the PDF extractor and the segmenter), the converter packages, OCR system tools, and pinned dictionaries. Core is private and Vercel's build cannot read it, so `Dockerfile.vercel` starts from an image that the **Core image** workflow builds from `Dockerfile.core` and pushes to the Vercel Container Registry as `core:<core commit>`. To adopt a new core commit, run that workflow with the commit first, then change `CORPORA_CORE_REF` and the revision in `pyproject.toml`; a commit whose image is missing fails on Vercel. Vercel selects its container runtime from this file. Set `CORPORA_API_TOKEN` on the API project before public deployment. GitHub Pages serves the central reference at [docs.exegia.co/api](https://docs.exegia.co/api/).
 
 The `corpora-api` project serves `https://api.exegia.co` directly. Check `/v1/health` and `/v1/openapi.json` after a deployment. Source-check MCP clients connect to `/v1/mcp/` with the hosted service token. The OpenAPI export must stay in sync with the Python app.
 
