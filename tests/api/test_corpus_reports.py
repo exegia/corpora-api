@@ -24,7 +24,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.utilities.asgi_transport import StreamingASGITransport, run_asgi_lifespan
 
 from corpora_api.app import app
-from corpora_api.corpus_reports import _import_context
+from corpora_api.corpus_reports import WORKER_VERSION, _import_context
 
 
 def test_unsigned_report_requests_are_denied():
@@ -294,3 +294,15 @@ def test_damaged_context_record_returns_422_before_import(tmp_path):
         _import_context(damaged, tmp_path)
     assert error.value.status_code == 422
     assert not list(tmp_path.iterdir())
+
+
+def test_report_cache_follows_the_pinned_core_worker():
+    # The worker version is part of every report cache key. Moving the core pin
+    # without it would keep serving reports made by the previous worker.
+    dockerfile = Path(__file__).resolve().parents[2] / "Dockerfile.vercel"
+    pinned = next(
+        line.split("=", 1)[1].strip()
+        for line in dockerfile.read_text().splitlines()
+        if line.startswith("ARG CORPORA_CORE_REF=")
+    )
+    assert WORKER_VERSION == pinned
