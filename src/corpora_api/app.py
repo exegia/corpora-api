@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastmcp import FastMCP
 from starlette.background import BackgroundTask
 
-from corpora_api import doc4cf_routes, epub_jobs
+from corpora_api import corpus_report_routes, epub_jobs
 from corpora_api.auth import (
     SessionCheckUnavailable,
     UserAuthError,
@@ -179,8 +179,8 @@ draft_store = DraftStore()
 thread_store = ThreadStore()
 logger = logging.getLogger(__name__)
 mcp = FastMCP("Corpora checks and Text-Fabric validator")
-report_mcp = FastMCP("Private Doc4CF reports")
-doc4cf_routes.register_tools(report_mcp)
+report_mcp = FastMCP("Private corpus reports")
+corpus_report_routes.register_tools(report_mcp)
 report_mcp_app = report_mcp.http_app(path="/", stateless_http=True)
 mcp_app = mcp.http_app(path="/", stateless_http=True)
 USER_AUTH_PATHS = frozenset({"/v1/auth/me", "/v1/validate", "/v1/storage"})
@@ -192,11 +192,15 @@ def _curation_path(path: str) -> bool:
     )
 
 
+def _report_path(path: str) -> bool:
+    return path == "/v1/corpus-reports" or path.startswith("/v1/corpus-reports/")
+
+
 def user_auth_path(path: str) -> bool:
     return (
         path in USER_AUTH_PATHS
         or _curation_path(path)
-        or path.startswith("/v1/doc4cf/")
+        or _report_path(path)
         or path.startswith("/v1/sidecar/epub/jobs/")
         or path.startswith("/v1/storage/")
         or path == "/v1/ai/drafts"
@@ -240,7 +244,7 @@ app = FastAPI(
     ],
 )
 app.include_router(project_corpora_router)
-app.include_router(doc4cf_routes.router)
+app.include_router(corpus_report_routes.router)
 app.include_router(epub_jobs.router)
 app.include_router(project_members_router)
 app.include_router(project_link_router)
@@ -309,8 +313,10 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
     credential_context = current_user_token.set(credential)
     try:
         response = await call_next(request)
-        if _curation_path(request.url.path) or request.url.path.startswith(
-            ("/v1/doc4cf/", "/v1/sidecar/epub/jobs/")
+        if (
+            _curation_path(request.url.path)
+            or _report_path(request.url.path)
+            or request.url.path.startswith("/v1/sidecar/epub/jobs/")
         ):
             response.headers["Cache-Control"] = "private, no-store"
         return response
@@ -1853,7 +1859,7 @@ def text_fabric_checker() -> str:
 
 
 app.mount("/v1/mcp", mcp_app)
-app.mount("/v1/doc4cf/mcp", report_mcp_app)
+app.mount("/v1/corpus-reports/mcp", report_mcp_app)
 
 
 def public_openapi() -> dict[str, Any]:

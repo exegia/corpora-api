@@ -30,7 +30,7 @@ The MCP server also advertises a `text_fabric_checker` prompt for a host agent. 
 
 The CLI's structural operation uses the core default XML options. TEI-specific `StructuralOptions` from the Rust library are not available through that CLI, so this API does not claim to perform a full TEI structural validation. A nonblocking report does not establish schema validity or conversion success. The service never applies suggestions to source text.
 
-The spelling response keeps its existing flat `start` and `end` fields. The API validates those Unicode scalar offsets with the generated `corpora-schema-types` `TextRange` model from the same pinned core commit used by `Dockerfile.vercel`. Update the Git revision in `pyproject.toml` and `CORPORA_CORE_REF` together when adopting a new core contract.
+The spelling response keeps its existing flat `start` and `end` fields. The API validates those Unicode scalar offsets with the generated `corpora-schema-types` `TextRange` model from the same pinned core commit used by `Dockerfile.vercel`. Update the Git revision in `pyproject.toml` and `CORPORA_CORE_REF` together when adopting a new core contract. `corpora-core` is private, so installing needs read access to it; CI gets it from the automation App (see `.github/WORKFLOW.md`, "Secrets and variables").
 
 `POST /v1/validate` accepts a multipart `file` upload named `.corpus` or raw Text-Fabric `.zip` and requires a verified Supabase user access token. The response uses the legacy `corpus`, `path`, `valid`, `stats`, and `reasons` fields; `path` is the uploaded filename, never a server path. `checks` is a named map with `null` for non-applicable shipped-cache checks. Invalid supported archives return HTTP 200 with `valid: false`; unsupported formats return 415 and uploads over 3 MB return 413. `.corpus` and raw TF `.zip` data run real Text-Fabric and Context-Fabric loads, including mmap cache reload. The validator route does not accept legacy `path`, loaded `corpus`, or conversion `job_id` targets; the storage publish route separately accepts only an owner-checked, succeeded conversion job and revalidates its stored archive.
 
@@ -457,7 +457,7 @@ After changing Python routes or models, run `uv run python scripts/export_openap
 
 ## Deploying
 
-The root `Dockerfile.vercel` builds a pinned commit of `corpora-core`, its three Rust executables, the converter packages, OCR system tools, and pinned dictionaries. Vercel selects its container runtime from this file. Set `CORPORA_API_TOKEN` on the API project before public deployment. GitHub Pages serves the central reference at [docs.exegia.co/api](https://docs.exegia.co/api/).
+The root `Dockerfile.vercel` builds the API container from a pinned commit of `corpora-core`: its four Rust executables (the text checker, the EPUB checker, the PDF extractor and the segmenter), the converter packages, OCR system tools, and pinned dictionaries. Core is private and Vercel's build cannot read it, so `Dockerfile.vercel` starts from an image that the **Core image** workflow builds from `Dockerfile.core` and pushes to the Vercel Container Registry as `core:<core commit>`. To adopt a new core commit, run that workflow with the commit first, then change `CORPORA_CORE_REF`, the revision in `pyproject.toml` and `WORKER_VERSION` in `corpus_reports.py`, which keys the report cache; a commit whose image is missing fails on Vercel. The same workflow starts the API image and checks `/v1/health`, because preview deployments answer 404: the project route "Canonical API domain" serves only `api.exegia.co`. Vercel selects its container runtime from this file. Set `CORPORA_API_TOKEN` on the API project before public deployment. GitHub Pages serves the central reference at [docs.exegia.co/api](https://docs.exegia.co/api/).
 
 The `corpora-api` project serves `https://api.exegia.co` directly. Check `/v1/health` and `/v1/openapi.json` after a deployment. Source-check MCP clients connect to `/v1/mcp/` with the hosted service token. The OpenAPI export must stay in sync with the Python app.
 
@@ -497,11 +497,11 @@ Supabase start JSON file, `CORPORA_EPUB_E2E_SOURCE` to a valid EPUB and
 `CORPORA_EPUB_E2E_CLI` to the matching CLI executable. Make the Core checker and
 converter available to the CLI and run `uv run pytest -q tests/api/test_epub_sidecar_handoff.py`.
 
-## Private Doc4CF reports
+## Private corpus reports
 
-Connect an MCP client to `/v1/doc4cf/mcp/` with an active Supabase user bearer token. Use `create_corpus_report` to import a TF ZIP and `read_corpus_report` to retrieve the saved export. HTTP clients can use `POST /v1/doc4cf/reports` and `GET /v1/doc4cf/reports/{cache_key}`. Reports are stored per owner after applying the Doc4CF reports migration.
+Connect an MCP client to `/v1/corpus-reports/mcp/` with an active Supabase user bearer token. Use `create_corpus_report` to import a TF ZIP and `read_corpus_report` to retrieve the saved export. HTTP clients can use `POST /v1/corpus-reports` and `GET /v1/corpus-reports/{cache_key}`. Reports are stored per owner after applying the reports migration.
 
-The Doc4CF worker and generated report types share a separate core revision. The existing converter tools retain their established pin. The Docker build installs Doc4CF in a separate Python 3.13 environment because its Context-Fabric dependency differs from the API validator.
+The report worker and generated report types share a separate core revision. The existing converter tools retain their established pin. The Docker build installs the report worker in a separate Python 3.13 environment because its Context-Fabric dependency differs from the API validator. Set `CORPORA_REPORT_WORKER_BIN` to the worker executable; it defaults to `corpora-report-worker` on `PATH`.
 
 ## Curation threads
 
@@ -513,4 +513,4 @@ section scope. Chat continues to return 501. Apply the owned-thread migration be
 deploying these routes. The thread lifecycle CI job exercises all seven operations on
 a disposable Supabase instance.
 
-Database migrations and fresh-install tooling live in [corpora-data](https://github.com/exegia/corpora-data). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI reads that revision with a read-only GitHub App token and tests against a disposable Supabase instance. To verify a production release, run `gh workflow run ai-threads.yml --ref main`.
+Database migrations and fresh-install tooling live in [corpora-data](https://github.com/exegia/corpora-data). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI reads that revision with a read-only GitHub App token, installs dependencies (corpora-core included) through the `setup` action, and tests against a disposable Supabase instance. To verify a production release, run `gh workflow run ai-threads.yml --ref main`.
