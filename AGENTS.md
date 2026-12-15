@@ -113,7 +113,8 @@ runners. Each stack has a skill with the conventions and pitfalls.
   fork or Dependabot PRs cannot install. Locally you need read access to `exegia/corpora-core`.
 - Vercel cannot read core. `core-image.yml` builds `Dockerfile.core` and pushes `core:<core commit>` to
   the Vercel Container Registry; `Dockerfile.vercel` starts from it. Run **Core image** with a new
-  commit before you pin it, and change `CORPORA_CORE_REF` and `pyproject.toml` together.
+  commit before you pin it, and change `CORPORA_CORE_REF`, `pyproject.toml` and `WORKER_VERSION` in
+  `corpus_reports.py` together. The worker version keys the report cache; a test checks it matches the pin.
 - Preview deployments cannot be reached: the Vercel route "Canonical API domain" answers 404 for every
   host but `api.exegia.co`. To check a container before release, rely on **Core image**, which starts
   the API image, asks for `/v1/health` and checks the Rust tools' libraries.
@@ -188,6 +189,6 @@ The Thread persistence workflow runs the draft and thread lifecycle tests with a
 fresh local Supabase stack, including owner isolation, message retries, restart
 and session revocation. Its setup uses the reviewed baseline and forward migrations.
 
-Database migrations and fresh-install tooling live in [corpora-data](https://github.com/exegia/corpora-data). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI reads that revision with a read-only GitHub App token and tests against a disposable Supabase instance. To verify a production release, run `gh workflow run ai-threads.yml --ref main`.
+Database migrations and fresh-install tooling live in [corpora-data](https://github.com/exegia/corpora-data). For database integration tests, check out the commit named in `.corpora-db-revision` and set `CORPORA_DB_ROOT` to that checkout. Thread CI reads that revision with a read-only GitHub App token, installs dependencies (corpora-core included) through the `setup` action, and tests against a disposable Supabase instance. To verify a production release, run `gh workflow run ai-threads.yml --ref main`.
 
 Exercise EPUB sidecar changes with the [local handoff test](README.md#local-epub-handoff) against the pinned schema and its private `epub-sidecar-bundles` bucket.
