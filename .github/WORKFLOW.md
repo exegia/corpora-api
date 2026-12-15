@@ -15,7 +15,10 @@ private, and Vercel's build can neither read it nor pass a secret to a Dockerfil
 `core-image.yml` therefore builds `Dockerfile.core` in GitHub Actions and pushes
 `vcr.vercel.com/corpora-apps/corpora-api/core:<core commit>`; `Dockerfile.vercel`
 starts from that image and installs the two core Python packages from it. Run the
-**Core image** workflow with a new commit before pinning it. The API
+**Core image** workflow with a new commit before pinning it. The project route
+"Canonical API domain" answers 404 for every host but `api.exegia.co`, so preview
+deployments cannot be reached; the workflow starts the API image itself and checks
+`/v1/health`. The API
 project serves `/v1/*` at its own Vercel origin. A project route on the existing
 `corpora-py` project forwards only `api.exegia.co/v1/*`; do not move the whole
 domain or alter its older `/convert`, `/ingest`, or `/health` routes. Set
