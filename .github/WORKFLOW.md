@@ -49,7 +49,7 @@ Secrets (repository level unless an environment is named):
 
 | Name                                              | Needed for                                          |
 | ------------------------------------------------- | --------------------------------------------------- |
-| `AUTOMATION_APP_ID`, `AUTOMATION_APP_PRIVATE_KEY` | **Required.** Opens PRs, cuts branches, pushes tags |
+| `AUTOMATION_APP_ID`, `AUTOMATION_APP_PRIVATE_KEY` | **Required.** Opens PRs, cuts branches, pushes tags; reads the private `corpora-core` |
 | `CLAUDE_CODE_OAUTH_TOKEN`                         | Optional AI review job                              |
 | `NPM_TOKEN` (env `npm`)                           | `PUBLISH_NPM`                                       |
 | `CARGO_REGISTRY_TOKEN` (env `crates`)             | `PUBLISH_CRATES`                                    |
@@ -57,6 +57,14 @@ Secrets (repository level unless an environment is named):
 | provider tokens (env `preview` / `production`)    | `PREVIEW_DEPLOY_COMMAND` / `DEPLOY_COMMAND`         |
 
 PyPI uses trusted publishing (OIDC): register the repo and the `pypi` environment on pypi.org, no secret.
+
+`corpora-core` is private and `pyproject.toml` takes two packages from it, so `make install` needs read
+access. The `setup` action mints a one-hour App token limited to `exegia/corpora-core` with
+`contents: read` and gives it to the install step only; later steps, the tests included, run without it.
+Every job that installs passes the two App secrets to the action. Both are **organisation** secrets on
+`exegia`, so `gh secret list` on this repository shows nothing. Fork and Dependabot PRs get no secrets
+and cannot install; their `test` job fails at `make install`. The uv cache is not shared between runs:
+this repository is public and the cache would hold core's source.
 
 The GitHub App needs **Contents: write**, **Pull requests: write**, **Workflows: write** and **Metadata: read**.
 The App must be the actor that creates tags: tags pushed with `GITHUB_TOKEN` do not start `publish.yml`, and PRs

@@ -32,11 +32,13 @@ jobs:
           fetch-tags: true
           token: ${{ steps.app-token.outputs.token }}
 
-      # Toolchains only, no dependency install: the release commit refreshes lockfiles
-      # (uv lock, cargo update, npm/pnpm lockfile-only) and nothing more.
+      # The release commit only refreshes lockfiles (uv lock, cargo update, npm/pnpm
+      # lockfile-only). Dependencies are installed all the same: `uv lock` has to read
+      # the private corpora-core, and only the setup action's install step can fetch it.
       - uses: ./.github/actions/setup
         with:
-          install: "false"
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 
       - name: Cut or refresh the release branch
         env:
@@ -58,6 +60,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
       - name: Deploy preview
         # Secrets for the command live in the `preview` environment; they are exposed here by name,
         # e.g. add `VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}` to this step's env for your provider.

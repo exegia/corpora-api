@@ -35,7 +35,7 @@ and commit the updated `contracts/openapi.json`. `make ci` checks it against Fas
 Set `CORPORA_TEXT_CHECK_BIN` for real-core integration tests; spelling requires
 `CORPORA_DICTIONARIES_DIR`. Never edit core reports or simulate core checks in production.
 The converter executables are `CORPORA_TEI_TO_TF_BIN`, `CORPORA_EPUB_TO_TF_BIN`,
-`CORPORA_PDF_TO_TF_BIN`, `CORPORA_EPUB_CHECK_BIN`, and `CORPORA_PDF_EXTRACT_BIN`.
+`CORPORA_PDF_TO_TF_BIN`, `CORPORA_EPUB_CHECK_BIN`, `CORPORA_PDF_EXTRACT_BIN`, and `CORPORA_SEGMENT_BIN`.
 `CORPORA_VALIDATE_BIN` runs bounded user-authenticated archive validation.
 Never forward a client-supplied server path or legacy conversion job ID to it.
 Conversion uploads are bounded to 3 MB and responses to 4 MB; never claim a
@@ -108,6 +108,9 @@ runners. Each stack has a skill with the conventions and pitfalls.
 - Promotion skips matching `dev` and `next` trees. The release job builds `dist/` first and attaches
   its files while creating the release, before immutability locks the published assets.
 - Required checks: `guard`, `check`, `Detect hardcoded secrets`.
+- `corpora-core` is private. In CI the `setup` action reads it with a one-hour, read-only token from the
+  automation App, held by the install step only. Jobs that need core let that action install, and
+  fork or Dependabot PRs cannot install. Locally you need read access to `exegia/corpora-core`.
 
 If this file and the automation disagree, `.github/BRANCH-AND-RELEASE-POLICY.md` (rules),
 `.github/LIFECYCLE.md` (stages) and `.github/WORKFLOW.md` (operations) win.
