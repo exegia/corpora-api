@@ -108,6 +108,9 @@ runners. Each stack has a skill with the conventions and pitfalls.
 - Promotion skips matching `dev` and `next` trees. The release job builds `dist/` first and attaches
   its files while creating the release, before immutability locks the published assets.
 - Required checks: `guard`, `check`, `Detect hardcoded secrets`.
+- `corpora-core` is private. In CI the `setup` action reads it with a one-hour, read-only token from the
+  automation App, held by the install step only. Jobs that need core let that action install, and
+  fork or Dependabot PRs cannot install. Locally you need read access to `exegia/corpora-core`.
 
 If this file and the automation disagree, `.github/BRANCH-AND-RELEASE-POLICY.md` (rules),
 `.github/LIFECYCLE.md` (stages) and `.github/WORKFLOW.md` (operations) win.
