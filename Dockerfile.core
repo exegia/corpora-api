@@ -1,0 +1,44 @@
+# The parts of the private exegia/corpora-core that Dockerfile.vercel copies:
+# four Rust tools, the converter packages, the generated types, the document-type
+# contracts and the dictionary installer.
+#
+# Vercel's container build cannot read a private repository and passes no secret to
+# a Dockerfile, so .github/workflows/core-image.yml builds this image and pushes it
+# to the team's Vercel Container Registry, tagged with the core commit.
+#
+# The token arrives as a build secret. It is in no layer and not in the image history.
+FROM rust:1.91-bookworm AS build
+
+ARG CORPORA_CORE_REF
+WORKDIR /core
+RUN --mount=type=secret,id=core_token,required=true \
+    test -n "$CORPORA_CORE_REF" && \
+    git init -q . && \
+    git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$(cat /run/secrets/core_token)" | base64 -w0)" \
+      fetch -q --depth 1 https://github.com/exegia/corpora-core.git "$CORPORA_CORE_REF" && \
+    git checkout -q FETCH_HEAD && \
+    test "$(git rev-parse HEAD)" = "$CORPORA_CORE_REF"
+RUN cargo build --locked --release -p corpora-core --features spellcheck --bin corpora-text-check && \
+    cargo build --locked --release -p corpora-convert --bin corpora-epub-check && \
+    cargo build --locked --release -p corpora-pdf --bin corpora-pdf-extract && \
+    cargo build --locked --release -p corpora-core --features segment --bin corpora-segment
+
+# Only what the API image needs, at the paths the checkout had.
+FROM scratch
+COPY --from=build \
+    /core/target/release/corpora-text-check \
+    /core/target/release/corpora-epub-check \
+    /core/target/release/corpora-pdf-extract \
+    /core/target/release/corpora-segment \
+    /core/target/release/
+COPY --from=build /core/packages/report-worker /core/packages/report-worker
+COPY --from=build /core/packages/corpus-validate /core/packages/corpus-validate
+COPY --from=build /core/packages/tei-to-tf /core/packages/tei-to-tf
+COPY --from=build /core/packages/epub-to-tf /core/packages/epub-to-tf
+COPY --from=build /core/packages/pdf-to-tf /core/packages/pdf-to-tf
+COPY --from=build /core/generated/python /core/generated/python
+COPY --from=build /core/contracts/document-types /core/contracts/document-types
+COPY --from=build \
+    /core/crates/corpora-core/tools/install_dictionaries.py \
+    /core/crates/corpora-core/tools/dictionaries.lock.json \
+    /core/crates/corpora-core/tools/
