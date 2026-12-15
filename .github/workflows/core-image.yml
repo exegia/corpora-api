@@ -8,8 +8,8 @@ name: Core image
 #
 # For a new core commit, run this workflow with `ref` first and change the pin after:
 # Vercel builds a pushed commit at once and fails if the image is not there yet.
-# A push that touches either Dockerfile builds the pinned commit again and then
-# builds the API image from it, as Vercel will.
+# A push that touches either Dockerfile builds the pinned commit again, builds the
+# API image from it as Vercel will, starts that image and asks for `/v1/health`.
 #
 # The registry login uses GitHub's OIDC token against a policy on the Vercel team,
 # so no Vercel credential is stored. Until `VERCEL_TEAM_ID` is set the image is
@@ -114,3 +114,31 @@ jobs:
       - name: Build the API image from it
         if: ${{ steps.core.outputs.pinned == 'true' }}
         run: docker build --pull=false --file Dockerfile.vercel --tag corpora-api:check .
+
+      # Vercel answers 404 for every host but api.exegia.co (the "Canonical API
+      # domain" project route), so a preview deployment cannot be asked whether
+      # it works. This starts the same image here and asks it.
+      - name: Start the API image and ask for its health
+        if: ${{ steps.core.outputs.pinned == 'true' }}
+        run: |
+          docker run --detach --name api --env PORT=8080 --publish 8080:8080 corpora-api:check
+          for _ in $(seq 1 30); do
+            body="$(curl --silent --max-time 5 http://127.0.0.1:8080/v1/health || true)"
+            [ "$body" = '{"status":"ok"}' ] && break
+            sleep 2
+          done
+          if [ "$body" != '{"status":"ok"}' ]; then
+            echo "::error::/v1/health answered '$body'"
+            docker logs api
+            exit 1
+          fi
+          echo "/v1/health: $body"
+          # The Rust tools are built on another base image: check they can load here.
+          for tool in corpora-text-check corpora-epub-check corpora-pdf-extract corpora-segment; do
+            if docker exec api ldd "/usr/local/bin/$tool" | grep "not found"; then
+              echo "::error::$tool has a missing library in the API image"
+              exit 1
+            fi
+            echo "$tool: libraries found"
+          done
+          docker rm --force api >/dev/null
