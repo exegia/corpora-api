@@ -1,7 +1,7 @@
 # The core commit this image is built from. Keep it equal to the revision in
 # pyproject.toml. Its image must exist in the registry before Vercel builds this
 # file: run the "Core image" workflow for a new commit (see Dockerfile.core).
-ARG CORPORA_CORE_REF=d0df975dbce5f35505ef34bda60ee27646e4044d
+ARG CORPORA_CORE_REF=92ab406c4e94b4d54386ab3570f9f97e7539b29f
 FROM vcr.vercel.com/corpora-apps/corpora-api/core:${CORPORA_CORE_REF} AS core-builder
 
 FROM python:3.13-slim-bookworm
@@ -20,32 +20,37 @@ COPY --from=core-builder /core/target/release/corpora-segment /usr/local/bin/cor
 # tei-to-tf's build reads the document types from ../../contracts beside the package.
 COPY --from=core-builder /core/contracts/document-types /opt/contracts/document-types
 COPY --from=core-builder /core/packages/tei-to-tf /opt/core-packages/tei-to-tf
+COPY --from=core-builder /core/packages/to-tei /opt/core-packages/to-tei
 COPY --from=core-builder /core/packages/corpus-validate /opt/core-packages/corpus-validate
 COPY --from=core-builder /core/packages/epub-to-tf /opt/core-packages/epub-to-tf
 COPY --from=core-builder /core/packages/pdf-to-tf /opt/core-packages/pdf-to-tf
 COPY --from=core-builder /core/crates/corpora-core/tools/install_dictionaries.py /tmp/dictionaries/install_dictionaries.py
 COPY --from=core-builder /core/crates/corpora-core/tools/dictionaries.lock.json /tmp/dictionaries/dictionaries.lock.json
-# pyproject.toml takes corpus-validate and the schema types from core by Git URL.
-# This build cannot read that repository, so they are installed from the copies
-# above, which come from the same commit; their dependencies come from uv.lock.
+# pyproject.toml takes corpus-validate and the schema types from core by Git URL, and
+# uv.lock takes corpus-validate's to-tei and tei-to-tf from the same commit. This
+# build cannot read that repository, so they are installed from the copies above,
+# which come from the same commit; their other dependencies come from uv.lock.
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN pip install --no-cache-dir uv && \
     uv sync --locked --project /opt/corpora-report-worker/packages/report-worker --no-dev --no-editable && \
     uv sync --locked --no-dev --no-editable \
       --no-install-package corpora-corpus-validate \
-      --no-install-package corpora-schema-types && \
+      --no-install-package corpora-schema-types \
+      --no-install-package corpora-to-tei \
+      --no-install-package corpora-tei-to-tf && \
     uv pip install --no-editable --no-deps --python /app/.venv/bin/python \
       /opt/core-packages/corpus-validate \
       /opt/corpora-report-worker/generated/python && \
     uv pip install --no-editable --python /app/.venv/bin/python \
       /opt/core-packages/tei-to-tf \
+      /opt/core-packages/to-tei \
       /opt/core-packages/epub-to-tf \
       /opt/core-packages/pdf-to-tf && \
     python /tmp/dictionaries/install_dictionaries.py \
       --output /usr/local/share/corpora-dictionaries && \
     rm -rf /tmp/dictionaries && \
-    /app/.venv/bin/python -c "import tei_to_tf, epub_to_tf, pdf_to_tf, corpus_validate, corpora_schema_types" && \
+    /app/.venv/bin/python -c "import tei_to_tf, to_tei, epub_to_tf, pdf_to_tf, corpus_validate, corpora_schema_types" && \
     /app/.venv/bin/python -c "from importlib.resources import files; assert any(files('tei_to_tf').joinpath('document_types').iterdir())"
 ENV CORPORA_TEXT_CHECK_BIN=/usr/local/bin/corpora-text-check
 ENV CORPORA_TEI_TO_TF_BIN=/app/.venv/bin/tei-to-tf

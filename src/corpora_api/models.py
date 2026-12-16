@@ -55,17 +55,6 @@ class TFCheckReport(BaseModel):
     )
 
 
-class ValidationResponse(BaseModel):
-    """Legacy-compatible verdict for a caller-owned uploaded corpus archive."""
-
-    corpus: str
-    path: str = Field(description="Uploaded filename, never an internal staging path.")
-    valid: bool
-    stats: dict[str, int] | None
-    reasons: list[str]
-    checks: dict[str, bool | None]
-
-
 class StoredCorpusResponse(BaseModel):
     """Legacy-compatible metadata for an owned corpus archive."""
 

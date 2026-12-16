@@ -400,7 +400,7 @@ wheels = [
 
 [[package]]
 name = "corpora-api"
-version = "1.1.2"
+version = "2.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -427,9 +427,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "beautifulsoup4", specifier = "==4.14.3" },
-    { name = "corpora-corpus-validate", git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fcorpus-validate&rev=d0df975dbce5f35505ef34bda60ee27646e4044d" },
+    { name = "corpora-corpus-validate", git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fcorpus-validate&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f" },
     { name = "corpora-linking", specifier = "==0.1.0" },
-    { name = "corpora-schema-types", git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=d0df975dbce5f35505ef34bda60ee27646e4044d" },
+    { name = "corpora-schema-types", git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "fastmcp", specifier = ">=4,<5" },
     { name = "httpx", specifier = ">=0.28,<1" },
@@ -450,9 +450,11 @@ dev = [
 [[package]]
 name = "corpora-corpus-validate"
 version = "0.0.0"
-source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fcorpus-validate&rev=d0df975dbce5f35505ef34bda60ee27646e4044d#d0df975dbce5f35505ef34bda60ee27646e4044d" }
+source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fcorpus-validate&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f#92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
 dependencies = [
     { name = "context-fabric" },
+    { name = "corpora-tei-to-tf" },
+    { name = "corpora-to-tei" },
     { name = "pyyaml" },
     { name = "text-fabric" },
 ]
@@ -472,11 +474,32 @@ wheels = [
 [[package]]
 name = "corpora-schema-types"
 version = "1.0.0"
-source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=d0df975dbce5f35505ef34bda60ee27646e4044d#d0df975dbce5f35505ef34bda60ee27646e4044d" }
+source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f#92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
 dependencies = [
     { name = "jsonschema", extra = ["format-nongpl"] },
     { name = "pydantic" },
     { name = "referencing" },
+]
+
+[[package]]
+name = "corpora-tei-to-tf"
+version = "0.0.0"
+source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Ftei-to-tf&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f#92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
+dependencies = [
+    { name = "httpx" },
+    { name = "lxml" },
+    { name = "text-fabric" },
+]
+
+[[package]]
+name = "corpora-to-tei"
+version = "0.0.0"
+source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fto-tei&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f#92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
+dependencies = [
+    { name = "corpora-tei-to-tf" },
+    { name = "lxml" },
+    { name = "markdown-it-py" },
+    { name = "mdit-py-plugins" },
 ]
 
 [[package]]
@@ -1389,6 +1412,18 @@ wheels = [
 ]
 
 [[package]]
+name = "mdit-py-plugins"
+version = "0.7.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "markdown-it-py" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ad/a4/77a4e1be19fd9b08993c76d5e54979ac836b327754f1f5fecfed1b56cc67/mdit_py_plugins-0.7.0.tar.gz", hash = "sha256:26d2179227aaf4d1dc7acffe7a738cbd15cade6b5a61cff0a2cbf9fed93efede", size = 51268, upload-time = "2026-11-10T16:29:31.081Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4d/d3/d07e61326f150944ead0da9d0b39fb20d7fa367bbc951b10fca6bb1c7382/mdit_py_plugins-0.7.0-py3-none-any.whl", hash = "sha256:7f8e30403f3dd8bfe3afcdcbc6e61066d3f2e714167507b9c26eb385ec399353", size = 72937, upload-time = "2026-11-10T16:29:29.847Z" },
+]
+
+[[package]]
 name = "mdurl"
 version = "0.1.2"
 source = { registry = "https://pypi.org/simple" }
@@ -2074,7 +2109,7 @@ wheels = [
 
 [[package]]
 name = "text-fabric"
-version = "13.1.0"
+version = "13.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "flask" },
@@ -2084,9 +2119,9 @@ dependencies = [
     { name = "requests" },
     { name = "wheel" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7f/31/fff3ae374d685635bdaf08f44e5317ad3d4ec8816d15ca5e4bc33af3ad33/text_fabric-13.1.0.tar.gz", hash = "sha256:3af460b2fb9e6ad7f91a93f7aac5f83c79a0cdd797ac1aa73a98b72481eadc5d", size = 8570543, upload-time = "2026-01-15T12:07:34.921Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/1e/727b09ddc6db209a59dd705245d0ce2c9cc982c0b464b4a275e4a6ae90c3/text_fabric-13.1.2.tar.gz", hash = "sha256:70e552e3e57f2b4aea9f71171d811be06fab8cf3da0c33c690369203b21fb602", size = 8546005, upload-time = "2026-11-06T09:04:46.652Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c9/c5/ca510a9cd2e2e08b5ad145459a69ed48b45ad121be75b501d100e15749df/text_fabric-13.1.0-py3-none-any.whl", hash = "sha256:2b57fec0bf8c7dace8ef23faeecdd15b584b2d7826a366b8640034cd2ccbcaad", size = 8678099, upload-time = "2026-01-15T12:07:18.847Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/4e/d8b3ec50aa71b4d5b820fcd58da213ae1418968cafd52daec9ecbf01c092/text_fabric-13.1.2-py3-none-any.whl", hash = "sha256:75497c5504a926ed50e8f4bc3b82b1fa79b6b817b6f502fb661d65337af3503a", size = 8649022, upload-time = "2026-11-06T09:04:41.653Z" },
 ]
 
 [[package]]
