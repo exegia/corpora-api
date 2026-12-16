@@ -1,3 +1,4 @@
+import hashlib
 import importlib
 import time
 from types import SimpleNamespace
@@ -15,7 +16,6 @@ from corpora_api.corpus_metadata import CorpusMetadataNotFound
 
 app_module = importlib.import_module("corpora_api.app")
 REAL_CORE_PREFLIGHT = corpus_upload_validation.core_preflight
-REAL_PUBLISH = imports.publish_stored_upload
 
 
 @pytest.fixture
@@ -34,11 +34,12 @@ def configured(monkeypatch, tmp_path):
     monkeypatch.setattr(imports, "read_metadata", lambda *_: SimpleNamespace(revision=1))
     corpus, operation = uuid4(), uuid4()
     data = real_archive(tmp_path)
-    calls, dispatches = [], []
+    calls, dispatches, admissions = [], [], []
 
     def rpc(self, name, params):
         calls.append(name)
         if name == "corpora_begin_import":
+            admissions.append(params)
             return {
                 "status": "claimed",
                 "corpus_id": str(corpus),
@@ -70,7 +71,7 @@ def configured(monkeypatch, tmp_path):
 
     monkeypatch.setattr(imports.CreationRPC, "call", rpc)
     monkeypatch.setattr(
-        worker, "run_import_worker", lambda *args, **kwargs: dispatches.append(args)
+        worker, "run_stream_import_worker", lambda *args, **kwargs: dispatches.append(args)
     )
     store = FakeUploads()
     monkeypatch.setattr(corpus_uploads, "backend", store.backend)
@@ -81,15 +82,7 @@ def configured(monkeypatch, tmp_path):
         valid = stream.read() != b"broken"
         return {"valid": valid, "reasons": [], "checks": {}}
 
-    def publish(*, claims, corpus, operation, revision, upload):
-        # Stands in for the unbuilt publication seam with the existing in-memory path.
-        archive = store.objects[upload["object_path"]]
-        return imports.import_archive(
-            claims, corpus, operation, revision, upload["filename"], archive
-        )
-
     monkeypatch.setattr(corpus_upload_validation, "core_preflight", lambda: preflight)
-    monkeypatch.setattr(imports, "publish_stored_upload", publish)
     return SimpleNamespace(
         owner=claims["sub"],
         store=store,
@@ -99,6 +92,7 @@ def configured(monkeypatch, tmp_path):
         data=data,
         calls=calls,
         dispatches=dispatches,
+        admissions=admissions,
         path=f"/v1/corpora/{corpus}/imports",
         headers={"Authorization": "Bearer fixture"},
     )
@@ -125,7 +119,7 @@ def upload(api, fixture, *, data=None, name="tiny.corpus", headers=None, row=Non
     )
 
 
-def test_validated_initial_import_dispatches_exact_bytes_once(configured):
+def test_preflighted_import_streams_the_stored_upload_once(configured):
     with TestClient(app_module.app) as api:
         result = upload(api, configured)
         status = api.get(
@@ -134,12 +128,39 @@ def test_validated_initial_import_dispatches_exact_bytes_once(configured):
     assert result.status_code == 201 and result.json()["sequence"] == 1
     assert result.json() == status.json()
     assert result.headers["cache-control"] == "no-store"
+    digest = hashlib.sha256(configured.data).hexdigest()
+    assert configured.admissions[0]["p_digest"] == digest
+    assert configured.admissions[0]["p_size"] == len(configured.data)
     assert len(configured.dispatches) == 1
-    assert configured.dispatches[0][1:] == ("tiny.corpus", configured.data)
+    claim, row = configured.dispatches[0]
+    assert claim.input_sha256 == digest and claim.expected_sequence == 0
+    assert row["id"] == configured.row["id"] and row["object_path"] == configured.row["object_path"]
     assert configured.row["state"] == "consumed"
     assert configured.row["consumed_operation"] == str(configured.operation)
+    # The server never runs a full load: the upload stays unverified.
     assert configured.row["verification"] == "unverified"
     assert configured.validated == [len(configured.data)]
+    # The route itself read the stored object only through the preflight's range reads.
+    reads = [r for r in configured.store.requests if r.startswith("GET /storage/v1/object/")]
+    assert len(reads) == len(configured.store.ranges)
+
+
+def test_completed_admission_marks_a_lost_consumption(configured, monkeypatch):
+    monkeypatch.setattr(
+        imports.CreationRPC,
+        "call",
+        lambda *_: {
+            "status": "existing",
+            "corpus_id": str(configured.corpus),
+            "operation_id": str(configured.operation),
+            "state": "completed",
+            "sequence": 1,
+        },
+    )
+    with TestClient(app_module.app) as api:
+        response = upload(api, configured)
+    assert response.status_code == 200 and response.json()["state"] == "completed"
+    assert configured.row["state"] == "consumed" and not configured.dispatches
 
 
 def test_consumed_upload_returns_its_import_without_dispatching(configured):
@@ -159,17 +180,6 @@ def test_import_waits_for_core_preflight(configured, monkeypatch):
         response = upload(api, configured)
     assert response.status_code == 501 and "preflight_archive" in response.json()["detail"]
     assert configured.row["state"] == "uploaded" and configured.row["verification"] is None
-    assert configured.calls == configured.dispatches == []
-
-
-def test_import_waits_for_the_publication_seam(configured, monkeypatch):
-    monkeypatch.setattr(imports, "publish_stored_upload", REAL_PUBLISH)
-    with TestClient(app_module.app) as api:
-        response = upload(api, configured)
-    assert response.status_code == 501
-    assert "Publishing stored corpus uploads" in response.json()["detail"]
-    assert configured.row["state"] == "uploaded"
-    assert configured.row["verification"] == "unverified"
     assert configured.calls == configured.dispatches == []
 
 
@@ -222,12 +232,9 @@ def test_foreign_corpus_is_denied_before_validation(configured, monkeypatch):
         raise CorpusMetadataNotFound("Corpus not found")
 
     monkeypatch.setattr(imports, "read_metadata", deny)
-    monkeypatch.setattr(
-        imports, "prepare_corpus_archive", lambda *_args, **_kw: pytest.fail("Validation")
-    )
     with TestClient(app_module.app) as api:
         assert upload(api, configured).status_code == 404
-    assert not configured.calls
+    assert not configured.calls and not configured.validated
 
 
 def test_existing_import_does_not_dispatch_again(configured, monkeypatch):
@@ -263,11 +270,12 @@ def test_worker_failure_records_uncertainty_without_retry(configured, monkeypatc
     def fail(*_args, **_kwargs):
         raise TimeoutError("Unknown remote outcome")
 
-    monkeypatch.setattr(worker, "run_import_worker", fail)
+    monkeypatch.setattr(worker, "run_stream_import_worker", fail)
     with TestClient(app_module.app) as api:
         response = upload(api, configured)
     assert response.status_code == 503
     assert configured.calls == ["corpora_begin_import", "corpora_mark_import_uncertain"]
+    assert configured.row["state"] == "uploaded"
 
 
 def test_capacity_is_reserved_before_admission(configured):

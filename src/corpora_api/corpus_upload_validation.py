@@ -111,20 +111,3 @@ def preflight_stored_upload(client: httpx.Client, url: str, size: int) -> dict[s
     ):
         raise StoredUploadPreflightError("Core preflight returned an invalid verdict")
     return verdict
-
-
-class StoredUploadPublicationNotConfigured(Exception):
-    """Hub publication of a stored upload is not built yet."""
-
-
-def publish_stored_upload(**_identity: Any) -> Any:
-    """SEAM: publish a preflighted stored upload to the corpus's Hub repository.
-
-    Not built. The existing publication path (`corpus_import_api.import_archive`,
-    `corpus_hub_publish.publication_files` and the import worker) unpacks the whole
-    archive in memory and runs full loads, which must not happen in a function for a
-    stored upload of up to 200 MB. Publication needs its own decision.
-    """
-    raise StoredUploadPublicationNotConfigured(
-        "Publishing stored corpus uploads is not available yet (exegia/corpora-api#286)"
-    )

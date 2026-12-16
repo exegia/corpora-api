@@ -165,22 +165,32 @@ After applying `corpus_initial_import`, an owner or configured superadmin can
 upload initial content with `POST /v1/corpora/{id}/imports`. Send JSON with
 `operation_id` (a new client UUID), `expected_revision` (the current metadata
 revision), and `upload_id` (a completed `.corpus` upload, see "Corpus uploads up to
-200 MB"). The API preflights the upload if needed, then hands it to Hub publication.
-Publishing a stored upload is not built yet: the existing publication path unpacks the
-whole archive in memory and runs full loads, which must not happen in a function for
-a 200 MB archive, so the route returns 501 after the preflight. The upload becomes
-`consumed` once its import completes; retrying with the same operation returns that
-import. Original files and their bytes are preserved; managed
-storage paths `.corpora`, `.corpora-staging`, and `.gitattributes` are reserved.
+200 MB"). The API preflights the upload if needed, then streams the stored archive,
+unchanged, from Supabase Storage to the corpus's private Hugging Face repository as one
+file, `.corpora/source.corpus`. The server never unpacks it and never runs a
+Text-Fabric or Context-Fabric load, on the server or on Hugging Face; the upload stays
+`unverified` until the client reports a full load with
+`POST /v1/corpus-uploads/{upload_id}/verified`. The upload becomes `consumed` once its
+import completes; retrying with the same operation returns that import. Until the pinned
+Core provides the preflight, the route returns 501.
 The API checks the live session before validation and again when admitting the
 operation. Only a corpus with completed repository creation and no content head
 can be imported. An operation already admitted before logout may finish.
 
-The import worker stages the archive in the private repository, persists its
-publication claim, uploads content to a retained operation branch, and verifies
-the downloaded Git tree and every file (including LFS payloads). Only then does
-one database transaction record version 1, advance the head, and mark metadata
-`ready`. This does not make the corpus public or expose its Hugging Face repository.
+The import worker reads the stored object once, through one streaming HTTP range
+request at a time, and sends it to the Hub's LFS storage: nothing is held in memory
+beyond a 1 MiB network chunk and nothing is written to `/tmp`. `huggingface_hub`
+would hash a file object in full before uploading it and its Xet path accepts only
+paths and bytes, so the worker gives the SDK the size and SHA-256 that the upload's
+`complete` step already checked and forces the LFS protocol (single part or
+multipart). The worker hashes what it streams and refuses to commit unless the bytes
+match. It commits the object to `.corpora-staging/<operation>/<claim>.corpus` on
+`corpora-stage-<operation>`, reads the Hub's LFS pointer back, and only then persists
+the publication claim. The retained branch `corpora-op-<operation>` then gets one
+commit that copies that LFS object to `.corpora/source.corpus` and adds
+`.gitattributes`; no bytes move again. After the branch, the commit's parent and both
+LFS pointers (size and SHA-256) are read back, one database transaction records
+version 1, advances the head, and marks metadata `ready`. This does not make the corpus public or expose its Hugging Face repository.
 A confirmed first import returns 201. An identical completed retry returns 200;
 an existing in-flight or uncertain operation returns 202 without dispatching
 another worker. Changed input or revision for the same UUID returns 409.
@@ -188,7 +198,11 @@ another worker. Changed input or revision for the same UUID returns 409.
 owner or superadmin; foreign or missing operations return 404. Responses are
 `Cache-Control: no-store` and never contain storage credentials or repository IDs.
 
-There are two local worker slots and a 120-second worker deadline. Lost admission
+There are two local worker slots. An import worker has a 240-second deadline, below
+the function's `maxDuration`; a 200 MB upload needs under 1 MB/s end to end to fit.
+Version saves keep a 120-second deadline and still send their archive inline (3 MB).
+corpora-data's import records still cap `archive_size` at 3,000,000 bytes, so a larger
+import fails at admission with 503 until corpora-data raises that limit. Lost admission
 acknowledgements, capacity exhaustion, and uncertain worker outcomes return 503;
 check the operation status using the same UUID. Git branch creation and commit
 publication are not automatically redispatched. The SDK may retry content-addressed
@@ -196,12 +210,13 @@ LFS transfers. An uncertain operation blocks a new import. After applying
 `uncertain_import_recovery`, the owner or superadmin can POST to
 `/v1/corpora/{id}/imports/{operation_id}/reconcile`: an unstaged operation can
 be safely marked failed, while a staged operation completes only after its
-published candidate is verified. Unavailable or ambiguous evidence leaves the
+published candidate is verified from the Hub's LFS pointers and commit parent,
+without downloading the archive. Unavailable or ambiguous evidence leaves the
 operation uncertain; reconciliation never redispatches a Hub write. If the
 operation branch exists but still points to its original parent, the owner or
 superadmin can explicitly POST to `/v1/corpora/{id}/imports/{operation_id}/resume`.
-The retry uses the same staged bytes and a Git parent check, so a changed branch
-cannot be overwritten. Completion still requires full read-back verification.
+The retry copies the same staged LFS object with a Git parent check, so a changed
+branch cannot be overwritten. Completion still requires the same read-back.
 
 `GET /v1/corpora/{id}/versions` lists immutable content versions for the owner
 or configured superadmin with a live session. Results are newest first; `limit`

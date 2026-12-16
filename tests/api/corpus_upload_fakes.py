@@ -98,7 +98,11 @@ class FakeUploads:
             if "range" in request.headers:
                 start, end = request.headers["range"].removeprefix("bytes=").split("-")
                 self.ranges.append((int(start), int(end)))
-                return httpx.Response(206, content=data[int(start) : int(end) + 1])
+                return httpx.Response(
+                    206,
+                    headers={"content-range": f"bytes {start}-{end}/{len(data)}"},
+                    content=data[int(start) : int(end) + 1],
+                )
             return httpx.Response(200, stream=httpx.ByteStream(data))
         if path == "/rest/v1/corpus_uploads":
             query = parse_qs(request.url.query.decode())

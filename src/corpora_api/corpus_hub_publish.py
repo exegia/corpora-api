@@ -146,6 +146,17 @@ class CorpusHubPublisher:
                 or baseline.sha != stage.requested_base_sha
             ):
                 raise ValueError("Private baseline changed")
+            if removed:
+                # A streamed initial import keeps only `SOURCE_PATH`, so the previous
+                # archive's unpacked files may not exist at the base.
+                present = self.api.get_paths_info(
+                    stage.repo_id,
+                    removed,
+                    revision=stage.requested_base_sha,
+                    repo_type=stage.repo_type,
+                    token=self.token,
+                )
+                removed = sorted({item.path for item in present} & set(removed))
             self.api.create_branch(
                 stage.repo_id,
                 branch=ref,
