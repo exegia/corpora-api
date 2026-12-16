@@ -9,15 +9,14 @@ import hashlib
 import json
 import os
 import subprocess
-import zipfile
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
 import pytest
+from corpus_upload_fakes import built_corpus
 from fastapi.testclient import TestClient
 
-from corpora_api import corpus_upload_validation
 from corpora_api.app import app
 
 pytestmark = pytest.mark.skipif(
@@ -58,7 +57,7 @@ def test_signed_upload_round_trip(monkeypatch):
         monkeypatch.setattr("corpora_api.app.verify_user_token", lambda _token: {"sub": user})
         monkeypatch.setattr("corpora_api.app.ingest_session_active", lambda _token: True)
         auth = {"Authorization": "Bearer fixture"}
-        data = b"PK\x05\x06" + bytes(18)
+        data = built_corpus()
         try:
             with TestClient(app) as api:
                 ticket = api.post(
@@ -82,19 +81,8 @@ def test_signed_upload_round_trip(monkeypatch):
                 assert put.status_code == 200, put.text
                 done = api.post(path + "/complete", headers=auth)
                 assert done.status_code == 200 and done.json()["state"] == "uploaded", done.text
-                # Core's preflight (exegia/corpora-core#229) is not in the pinned Core yet.
-                checked = api.post("/v1/validate", headers=auth, json={"upload_id": upload})
-                assert checked.status_code == 501, checked.text
-                assert api.get(path, headers=auth).json()["verification"] is None
-
-                # With a stand-in for Core's preflight, the seam reads the stored object
-                # through real Storage range requests and records `unverified`.
-                def preflight(stream, size):
-                    with zipfile.ZipFile(stream) as archive:
-                        names = archive.namelist()
-                    return {"valid": names == [], "reasons": [], "checks": {"zip": True}}
-
-                monkeypatch.setattr(corpus_upload_validation, "core_preflight", lambda: preflight)
+                # Core's preflight reads the stored object through real Storage range
+                # requests and records `unverified`.
                 checked = api.post("/v1/validate", headers=auth, json={"upload_id": upload})
                 assert checked.status_code == 200, checked.text
                 assert checked.json()["verification"] == "unverified"

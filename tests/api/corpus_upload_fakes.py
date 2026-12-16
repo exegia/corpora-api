@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -14,6 +16,52 @@ from uuid import uuid4
 import httpx
 
 BUCKET = "corpus-uploads"
+SHA = "a" * 64
+OTYPE = "@node\n@valueType=str\n\n1-3\tword\n4\tsentence\n"
+
+
+def built_corpus(
+    members: dict[str, str | bytes] | None = None, *, drop: tuple[str, ...] = ()
+) -> bytes:
+    """A synthetic `.corpus` laid out as Core's `pack_archive` writes it.
+
+    `corpora/` holds the Text-Fabric features and one compiled cache, beside
+    `manifest.yml` (`CorpusManifest`) and `history.yml`. `members` replaces or adds
+    files and `drop` removes them, both by path.
+    """
+    files: dict[str, str | bytes] = {
+        "corpora/otype.tf": OTYPE,
+        "corpora/text.tf": "@node\n@valueType=str\n\nOne\ntwo\nthree\n",
+        "corpora/.cfr/cache/corpus.0123.cfr": b"compiled cache",
+        "manifest.yml": (
+            "format: corpus\nname: notes\ndocument_type: document\n"
+            "document_type_version: '1.0'\nslot_type: word\nlanguage: null\n"
+            f"licence: null\nsource_format: markdown\nsource_sha256: {SHA}\n"
+            f"tei_sha256: {SHA}\ntools:\n  corpora-tei-to-tf: 0.0.0\n"
+        ),
+        "history.yml": (
+            f"- action: built\n  at: '2026-12-16T12:00:00Z'\n  tei_sha256: {SHA}\n"
+            "  tei_edited: false\n"
+        ),
+    }
+    files.update(members or {})
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path, data in files.items():
+            if path not in drop:
+                archive.writestr(path, data)
+    return buffer.getvalue()
+
+
+def raw_tf_zip() -> bytes:
+    """A synthetic raw Text-Fabric `.zip`: one `otype.tf`, no manifest or history."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("dataset/tf/otype.tf", OTYPE)
+        archive.writestr("dataset/tf/text.tf", "@node\n\nOne\n")
+    return buffer.getvalue()
+
+
 STATUS = {"PT404": 404, "PT409": 409, "PT410": 410, "PT429": 429, "PT400": 400}
 
 

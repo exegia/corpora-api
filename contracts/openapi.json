@@ -10521,7 +10521,7 @@
     },
     "/v1/corpora/{corpus_id}/imports": {
       "post": {
-        "description": "Import the initial .corpus from a completed upload.\n\nUpload the archive first with POST /v1/corpus-uploads (up to 200 MB). The server\nruns Core's bounded preflight, then streams the stored archive unchanged to the\ncorpus's private repository as one file; it never unpacks or loads it. Full loads\nrun on the user's machine, and the upload stays `unverified` until one is reported\nwith POST /v1/corpus-uploads/{id}/verified. Use one operation UUID for identical\nretries. Until the pinned Core provides the preflight, this endpoint returns 501.",
+        "description": "Import the initial .corpus from a completed upload.\n\nUpload the archive first with POST /v1/corpus-uploads (up to 200 MB). The server\nruns Core's bounded preflight, then streams the stored archive unchanged to the\ncorpus's private repository as one file; it never unpacks or loads it. Full loads\nrun on the user's machine, and the upload stays `unverified` until one is reported\nwith POST /v1/corpus-uploads/{id}/verified. Use one operation UUID for identical\nretries.",
         "operationId": "initial_import_v1_corpora__corpus_id__imports_post",
         "parameters": [
           {
@@ -10593,9 +10593,6 @@
           },
           "422": {
             "description": "Corpus archive failed the preflight"
-          },
-          "501": {
-            "description": "Core's preflight is not available in the pinned Core"
           },
           "503": {
             "description": "Unavailable or uncertain; inspect import status"
@@ -15988,7 +15985,7 @@
     },
     "/v1/validate": {
       "post": {
-        "description": "Run Core's bounded preflight on a `.corpus` or raw Text-Fabric `.zip` archive that the caller uploaded through `POST /v1/corpus-uploads` and completed. The body names the upload; archive bytes never pass through this endpoint, and the server reads only the zip central directory and manifest through range reads. Archives may be up to 200 MB (1.5 GB unpacked, 3,000 files, 6,000,000 nodes). Full Text-Fabric and Context-Fabric loads run on the user's machine: a passed preflight makes the upload `unverified`, and `POST /v1/corpus-uploads/{id}/verified` records a successful full load. A failed preflight returns 200 with valid=false and rejects the upload. Until the pinned Core provides the preflight, this endpoint returns 501.",
+        "description": "Run Core's bounded preflight on a `.corpus` or raw Text-Fabric `.zip` archive that the caller uploaded through `POST /v1/corpus-uploads` and completed. The body names the upload; archive bytes never pass through this endpoint, and the server reads only the zip central directory, `manifest.yml`, `history.yml` and `otype.tf` through range reads; a `.zip` is checked as a raw Text-Fabric zip. Archives may be up to 200 MB (1.5 GB unpacked, 3,000 files, 6,000,000 nodes). Full Text-Fabric and Context-Fabric loads run on the user's machine: a passed preflight makes the upload `unverified`, and `POST /v1/corpus-uploads/{id}/verified` records a successful full load. A failed preflight returns 200 with valid=false and rejects the upload, with Core's reasons and per-check results.",
         "operationId": "validate_corpus_upload_v1_validate_post",
         "requestBody": {
           "content": {
@@ -16025,9 +16022,6 @@
           },
           "422": {
             "description": "Invalid request body"
-          },
-          "501": {
-            "description": "The stored-archive preflight is not available yet"
           },
           "502": {
             "description": "The preflight failed to run"

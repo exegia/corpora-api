@@ -61,8 +61,13 @@ The server runs only Core's bounded preflight of the stored object, without unpa
 it, through HTTP range reads from Storage. A passed preflight makes the upload
 `unverified`; `POST /v1/corpus-uploads/{upload_id}/verified` records a first
 successful full load and makes it `verified`. The preflight is Core's
-`preflight_archive(stream, size)` (exegia/corpora-core#229). Until the pinned Core
-provides it, routes that need it return 501.
+`corpus_validate.preflight_archive(stream, size, name=...)` (exegia/corpora-core#230).
+It reads only the zip central directory, `manifest.yml`, `history.yml` and `otype.tf`,
+and reports the checks `archive_size`, `central_directory`, `members`, `layout`,
+`manifest`, `history` and `node_limit`. The upload's filename is passed as `name`: a
+`.corpus` must have the `corpora/` + `manifest.yml` + `history.yml` layout that Core's
+build writes, and a `.zip` is checked as a raw Text-Fabric zip (`manifest` and `history`
+are `null`).
 
 `POST /v1/validate` takes `{"upload_id": ...}` for a completed upload owned by the
 caller and returns Core's preflight verdict: `upload_id`, `filename`, `valid`,
@@ -171,8 +176,8 @@ file, `.corpora/source.corpus`. The server never unpacks it and never runs a
 Text-Fabric or Context-Fabric load, on the server or on Hugging Face; the upload stays
 `unverified` until the client reports a full load with
 `POST /v1/corpus-uploads/{upload_id}/verified`. The upload becomes `consumed` once its
-import completes; retrying with the same operation returns that import. Until the pinned
-Core provides the preflight, the route returns 501.
+import completes; retrying with the same operation returns that import. An archive that
+fails the preflight returns 422 and the upload is rejected.
 The API checks the live session before validation and again when admitting the
 operation. Only a corpus with completed repository creation and no content head
 can be imported. An operation already admitted before logout may finish.

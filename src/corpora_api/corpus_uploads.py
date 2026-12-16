@@ -223,7 +223,9 @@ def preflight_upload(
     client: httpx.Client, owner: str, row: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the preflight seam on a completed upload and record the outcome."""
-    verdict = preflight_stored_upload(client, object_url(row), row["declared_bytes"])
+    verdict = preflight_stored_upload(
+        client, object_url(row), row["declared_bytes"], row["filename"]
+    )
     if row["state"] == "uploaded" and row["verification"] is None:
         if verdict["valid"]:
             row = transition(client, owner, row["id"], "unverified")
