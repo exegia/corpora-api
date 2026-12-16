@@ -210,7 +210,6 @@ def _publish(
         410: {"description": "Upload expired, was rejected, or was used by another operation"},
         415: {"description": "Expected a .corpus archive with shipped cache"},
         422: {"description": "Corpus archive failed the preflight"},
-        501: {"description": "Core's preflight is not available in the pinned Core"},
         503: {"description": "Unavailable or uncertain; inspect import status"},
     },
 )
@@ -228,7 +227,7 @@ async def initial_import(
     corpus's private repository as one file; it never unpacks or loads it. Full loads
     run on the user's machine, and the upload stays `unverified` until one is reported
     with POST /v1/corpus-uploads/{id}/verified. Use one operation UUID for identical
-    retries. Until the pinned Core provides the preflight, this endpoint returns 501.
+    retries.
     """
     result, response.status_code = await run_in_threadpool(
         import_corpus,

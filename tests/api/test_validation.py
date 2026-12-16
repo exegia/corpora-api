@@ -1,11 +1,12 @@
 """Validation of stored corpus uploads and the core validator process boundary."""
 
 import json
+import random
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from corpus_upload_fakes import FakeUploads
+from corpus_upload_fakes import FakeUploads, built_corpus, raw_tf_zip
 from fastapi.testclient import TestClient
 
 from corpora_api import corpus_upload_validation, corpus_uploads
@@ -55,24 +56,88 @@ def test_validation_requires_user_token_even_with_service_token(
     assert schema["paths"]["/v1/validate"]["post"]["security"] == [{"SupabaseUserJWT": []}]
 
 
-def test_preflight_waits_for_core(user_auth: dict[str, str], fake: FakeUploads) -> None:
-    upload = fake.add(OWNER, b"archive", state="uploaded")
+def test_core_preflight_passes_a_built_corpus_through_range_reads(
+    user_auth: dict[str, str], fake: FakeUploads
+) -> None:
+    # An incompressible member the preflight has no reason to read.
+    padding = random.Random(0).randbytes(2_000_000)
+    data = built_corpus({"corpora/padding.tf": b"@node\n\n" + padding})
+    upload = fake.add(OWNER, data, filename="notes.corpus", state="uploaded")
+    with TestClient(app) as client:
+        first = validate(client, user_auth, upload["id"])
+        ranges = list(fake.ranges)
+        again = validate(client, user_auth, upload["id"])
+
+    assert first.status_code == again.status_code == 200
+    assert first.json() == {
+        "upload_id": upload["id"],
+        "filename": "notes.corpus",
+        "valid": True,
+        "verification": "unverified",
+        "reasons": [],
+        "checks": {
+            "archive_size": True,
+            "central_directory": True,
+            "members": True,
+            "layout": True,
+            "manifest": True,
+            "history": True,
+            "node_limit": True,
+        },
+    }
+    assert again.json()["verification"] == "unverified"
+    assert upload["state"] == "uploaded" and upload["verification"] == "unverified"
+    # Core read the stored object only through range requests, and skipped the padding
+    # member it does not need.
+    object_reads = [r for r in fake.requests if r.startswith("GET /storage/v1/object/")]
+    assert ranges and len(object_reads) == len(fake.ranges)
+    assert sum(end - start + 1 for start, end in ranges) < len(data) // 4
+
+
+def test_core_preflight_checks_a_zip_as_raw_text_fabric(
+    user_auth: dict[str, str], fake: FakeUploads
+) -> None:
+    upload = fake.add(OWNER, raw_tf_zip(), filename="dataset.zip", state="uploaded")
     with TestClient(app) as client:
         response = validate(client, user_auth, upload["id"])
-    assert response.status_code == 501
-    assert "preflight_archive" in response.json()["detail"]
-    assert upload["state"] == "uploaded" and upload["verification"] is None
-    # Nothing reads the archive in the API.
-    assert not any(r.startswith("GET /storage/v1/object/") for r in fake.requests)
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+    assert response.json()["checks"]["manifest"] is None
+    assert response.json()["checks"]["history"] is None
+    assert upload["verification"] == "unverified"
+
+
+@pytest.mark.parametrize(
+    ("data", "check", "reason"),
+    [
+        (built_corpus(drop=("history.yml",)), "layout", "missing history.yml"),
+        (built_corpus({"manifest.yml": "format: corpus\n"}), "manifest", "manifest.yml"),
+        (built_corpus({"tf/otype.tf": "@node\n\n1\tword\n"}), "layout", "tf/otype.tf"),
+        (b"not a zip archive", "central_directory", "Unreadable archive"),
+    ],
+)
+def test_core_preflight_rejects_an_archive_it_cannot_accept(
+    user_auth: dict[str, str], fake: FakeUploads, data: bytes, check: str, reason: str
+) -> None:
+    upload = fake.add(OWNER, data, filename="notes.corpus", state="uploaded")
+    with TestClient(app) as client:
+        response = validate(client, user_auth, upload["id"])
+        again = validate(client, user_auth, upload["id"])
+    assert response.status_code == 200
+    verdict = response.json()
+    assert verdict["valid"] is False and verdict["verification"] is None
+    assert verdict["checks"][check] is False and reason in verdict["reasons"][0]
+    assert upload["state"] == "rejected" and upload["rejection"] == "preflight_failed"
+    assert again.status_code == 410
 
 
 @pytest.fixture
 def core(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Stand in for Core's preflight_archive(stream, size); it reads the zip's last bytes."""
-    seen: list[int] = []
+    """Stand in for Core's preflight_archive(stream, size, *, name); it reads the last bytes."""
+    seen: list[tuple[int, str]] = []
 
-    def preflight(stream, size: int) -> dict:
-        seen.append(size)
+    def preflight(stream, size: int, *, name: str) -> dict:
+        seen.append((size, name))
         stream.seek(-4, 2)
         valid = stream.read(4) == b"good"
         return {
@@ -110,7 +175,7 @@ def test_preflight_marks_uploads_unverified_or_rejected(
     assert good["verification"] == "unverified" and good["state"] == "uploaded"
     assert bad["state"] == "rejected" and bad["rejection"] == "preflight_failed"
     assert rejected.status_code == 410
-    assert core == [1004, 1004, 1004]
+    assert core == [(1004, "mini.corpus"), (1004, "bad.zip"), (1004, "mini.corpus")]
     # Only ranged reads of the stored object, never the whole archive.
     assert all(end - start < 1004 for start, end in fake.ranges)
 
@@ -119,7 +184,7 @@ def test_invalid_core_verdict_is_a_server_error(
     user_auth: dict[str, str], fake: FakeUploads, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        corpus_upload_validation, "core_preflight", lambda: lambda _stream, _size: {"ok": 1}
+        corpus_upload_validation, "core_preflight", lambda: lambda _stream, _size, name: {"ok": 1}
     )
     upload = fake.add(OWNER, b"archive", state="uploaded")
     with TestClient(app) as client:

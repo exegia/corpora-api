@@ -69,7 +69,6 @@ from corpora_api.corpus_metadata_api import router as corpus_metadata_router
 from corpora_api.corpus_readers_api import router as corpus_readers_router
 from corpora_api.corpus_upload_validation import (
     StoredUploadPreflightError,
-    StoredUploadValidationNotConfigured,
 )
 from corpora_api.corpus_version_history_api import router as corpus_version_history_router
 from corpora_api.drafts import DraftStore
@@ -500,11 +499,6 @@ async def validation_unsupported(_request: Request, error: ValidationUnsupported
     return JSONResponse(status_code=415, content={"detail": str(error)})
 
 
-@app.exception_handler(StoredUploadValidationNotConfigured)
-async def stored_upload_not_configured(_request: Request, error: Exception) -> JSONResponse:
-    return JSONResponse(status_code=501, content={"detail": str(error)})
-
-
 @app.exception_handler(StoredUploadPreflightError)
 async def stored_upload_preflight_failed(
     _request: Request, _error: StoredUploadPreflightError
@@ -850,13 +844,13 @@ async def check_text_fabric(
         "Run Core's bounded preflight on a `.corpus` or raw Text-Fabric `.zip` archive "
         "that the caller uploaded through `POST /v1/corpus-uploads` and completed. The "
         "body names the upload; archive bytes never pass through this endpoint, and the "
-        "server reads only the zip central directory and manifest through range reads. "
+        "server reads only the zip central directory, `manifest.yml`, `history.yml` and "
+        "`otype.tf` through range reads; a `.zip` is checked as a raw Text-Fabric zip. "
         "Archives may be up to 200 MB (1.5 GB unpacked, 3,000 files, 6,000,000 nodes). "
         "Full Text-Fabric and Context-Fabric loads run on the user's machine: a passed "
         "preflight makes the upload `unverified`, and `POST /v1/corpus-uploads/{id}/verified` "
         "records a successful full load. A failed preflight returns 200 with valid=false "
-        "and rejects the upload. Until the pinned Core provides the preflight, this "
-        "endpoint returns 501."
+        "and rejects the upload, with Core's reasons and per-check results."
     ),
     responses={
         401: {"description": "Missing or invalid user token"},
@@ -864,7 +858,6 @@ async def check_text_fabric(
         409: {"description": "The upload has not been completed"},
         410: {"description": "The upload expired, was rejected or was consumed"},
         422: {"description": "Invalid request body"},
-        501: {"description": "The stored-archive preflight is not available yet"},
         502: {"description": "The preflight failed to run"},
         503: {"description": "Upload storage is unavailable"},
     },

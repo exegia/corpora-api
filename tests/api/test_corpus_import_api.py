@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from corpus_upload_fakes import FakeUploads
+from corpus_upload_fakes import FakeUploads, built_corpus
 from fastapi.testclient import TestClient
 from test_corpus_hub_publish import real_archive
 
@@ -77,7 +77,7 @@ def configured(monkeypatch, tmp_path):
     monkeypatch.setattr(corpus_uploads, "backend", store.backend)
     validated = []
 
-    def preflight(stream, size):
+    def preflight(stream, size, *, name):
         validated.append(size)
         valid = stream.read() != b"broken"
         return {"valid": valid, "reasons": [], "checks": {}}
@@ -174,12 +174,24 @@ def test_consumed_upload_returns_its_import_without_dispatching(configured):
     assert len(configured.dispatches) == 1
 
 
-def test_import_waits_for_core_preflight(configured, monkeypatch):
+def test_import_runs_core_preflight_on_a_built_corpus(configured, monkeypatch):
     monkeypatch.setattr(corpus_upload_validation, "core_preflight", REAL_CORE_PREFLIGHT)
     with TestClient(app_module.app) as api:
+        response = upload(api, configured, data=built_corpus())
+    assert response.status_code == 201, response.text
+    assert configured.row["state"] == "consumed"
+    assert configured.row["verification"] == "unverified"
+    assert configured.calls == ["corpora_begin_import"] and len(configured.dispatches) == 1
+
+
+def test_import_rejects_an_archive_that_fails_core_preflight(configured, monkeypatch):
+    monkeypatch.setattr(corpus_upload_validation, "core_preflight", REAL_CORE_PREFLIGHT)
+    with TestClient(app_module.app) as api:
+        # The pre-`corpora/` layout (`tf/` and no history.yml) is no longer accepted.
         response = upload(api, configured)
-    assert response.status_code == 501 and "preflight_archive" in response.json()["detail"]
-    assert configured.row["state"] == "uploaded" and configured.row["verification"] is None
+    assert response.status_code == 422
+    assert configured.row["state"] == "rejected"
+    assert configured.row["rejection"] == "preflight_failed"
     assert configured.calls == configured.dispatches == []
 
 
