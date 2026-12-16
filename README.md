@@ -32,7 +32,43 @@ The CLI's structural operation uses the core default XML options. TEI-specific `
 
 The spelling response keeps its existing flat `start` and `end` fields. The API validates those Unicode scalar offsets with the generated `corpora-schema-types` `TextRange` model from the same pinned core commit used by `Dockerfile.vercel`. Update the Git revision in `pyproject.toml` and `CORPORA_CORE_REF` together when adopting a new core contract. `corpora-core` is private, so installing needs read access to it; CI gets it from the automation App (see `.github/WORKFLOW.md`, "Secrets and variables").
 
-`POST /v1/validate` accepts a multipart `file` upload named `.corpus` or raw Text-Fabric `.zip` and requires a verified Supabase user access token. The response uses the legacy `corpus`, `path`, `valid`, `stats`, and `reasons` fields; `path` is the uploaded filename, never a server path. `checks` is a named map with `null` for non-applicable shipped-cache checks. Invalid supported archives return HTTP 200 with `valid: false`; unsupported formats return 415 and uploads over 3 MB return 413. `.corpus` and raw TF `.zip` data run real Text-Fabric and Context-Fabric loads, including mmap cache reload. The validator route does not accept legacy `path`, loaded `corpus`, or conversion `job_id` targets; the storage publish route separately accepts only an owner-checked, succeeded conversion job and revalidates its stored archive.
+### Corpus uploads up to 200 MB
+
+Vercel caps function request bodies at about 4.5 MB, so `.corpus` archives never pass
+through the API. A client uploads an archive in three steps, with a verified Supabase
+user access token:
+
+1. `POST /v1/corpus-uploads` with `filename` (`.corpus` or raw Text-Fabric `.zip`),
+   `size` in bytes and lowercase hex `sha256`. The API records the upload, chooses the
+   object path `<user id>/<upload id>.<format>` in the private `corpus-uploads`
+   bucket, and returns `upload_url`, a Supabase Storage signed upload URL. An owner can
+   have ten open uploads; each expires after 24 hours unless it is used.
+2. `PUT` the exact bytes to `upload_url` with `Content-Type: application/octet-stream`
+   or `application/zip`. The URL accepts one upload and refuses to overwrite.
+3. `POST /v1/corpus-uploads/{upload_id}/complete`. The API streams the stored object
+   in chunks, never holding it in memory or `/tmp`, and checks its size and SHA-256. A
+   mismatch rejects the upload (422) and deletes the object.
+
+Archives follow Core's limits from `corpus_validate.validator`: 200 MB archive, 1.5 GB
+unpacked, 3,000 files and 6,000,000 nodes. `GET /v1/corpus-uploads/{upload_id}`
+returns the record. Creating an upload also sweeps a small batch of rejected,
+consumed and expired uploads, deleting their objects through the Storage API
+(corpora-data's `corpora_corpus_upload_sweep`). The records, bucket and states come from
+corpora-data `20261216090000_corpus_uploads.sql`.
+
+Full validation (the Text-Fabric and Context-Fabric loads) runs on the user's machine.
+The server runs only Core's bounded preflight of the stored object, without unpacking
+it, through HTTP range reads from Storage. A passed preflight makes the upload
+`unverified`; `POST /v1/corpus-uploads/{upload_id}/verified` records a first
+successful full load and makes it `verified`. The preflight is Core's
+`preflight_archive(stream, size)` (exegia/corpora-core#229). Until the pinned Core
+provides it, routes that need it return 501.
+
+`POST /v1/validate` takes `{"upload_id": ...}` for a completed upload owned by the
+caller and returns Core's preflight verdict: `upload_id`, `filename`, `valid`,
+`verification`, `reasons` and `checks`. A failed preflight returns 200 with
+`valid: false` and rejects the upload. Multipart archives, server paths, loaded corpus
+names and conversion job IDs are not accepted.
 
 `POST /v1/ingest` accepts one multipart `file` plus optional `name`, `language` (BCP 47, default `und`), and `corpus_id` (UUID). UTF-8 `.txt` is the first hosted format: its exact decoded text is preserved in one fragment under a document root and block node. PDF, DOCX, PPTX, HTML, and Markdown require an optional Docling Python worker; without it, those uploads return 503. Unsupported formats return 415, invalid inputs 422, and uploads over 3 MB return 413. Ingestion finishes and its graph is stored before the 202 response; `GET /v1/ingest/{job_id}` polls the saved job and `GET /v1/ingest/{job_id}/download` returns `graph.json`. The result is capped at 4 MB. All three routes require a verified Supabase user token; another user's job returns 404.
 
@@ -126,11 +162,15 @@ The original creation title is retained independently of editable metadata, so
 an identical creation retry still resolves after a title edit. Creation-status
 responses report that original title; the metadata route returns the current one.
 After applying `corpus_initial_import`, an owner or configured superadmin can
-upload initial content with `POST /v1/corpora/{id}/imports`. Send multipart fields
+upload initial content with `POST /v1/corpora/{id}/imports`. Send JSON with
 `operation_id` (a new client UUID), `expected_revision` (the current metadata
-revision), and `file` (a `.corpus` archive, at most 3 MB). The archive must pass
-the real core validator and contain one Text-Fabric root with one retained
-Context-Fabric `.cfr` cache. Original files and their bytes are preserved; managed
+revision), and `upload_id` (a completed `.corpus` upload, see "Corpus uploads up to
+200 MB"). The API preflights the upload if needed, then hands it to Hub publication.
+Publishing a stored upload is not built yet: the existing publication path unpacks the
+whole archive in memory and runs full loads, which must not happen in a function for
+a 200 MB archive, so the route returns 501 after the preflight. The upload becomes
+`consumed` once its import completes; retrying with the same operation returns that
+import. Original files and their bytes are preserved; managed
 storage paths `.corpora`, `.corpora-staging`, and `.gitattributes` are reserved.
 The API checks the live session before validation and again when admitting the
 operation. Only a corpus with completed repository creation and no content head

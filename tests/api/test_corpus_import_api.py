@@ -4,14 +4,18 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from corpus_upload_fakes import FakeUploads
 from fastapi.testclient import TestClient
 from test_corpus_hub_publish import real_archive
 
 from corpora_api import corpus_import_api as imports
 from corpora_api import corpus_import_worker as worker
+from corpora_api import corpus_upload_validation, corpus_uploads
 from corpora_api.corpus_metadata import CorpusMetadataNotFound
 
 app_module = importlib.import_module("corpora_api.app")
+REAL_CORE_PREFLIGHT = corpus_upload_validation.core_preflight
+REAL_PUBLISH = imports.publish_stored_upload
 
 
 @pytest.fixture
@@ -68,7 +72,28 @@ def configured(monkeypatch, tmp_path):
     monkeypatch.setattr(
         worker, "run_import_worker", lambda *args, **kwargs: dispatches.append(args)
     )
+    store = FakeUploads()
+    monkeypatch.setattr(corpus_uploads, "backend", store.backend)
+    validated = []
+
+    def preflight(stream, size):
+        validated.append(size)
+        valid = stream.read() != b"broken"
+        return {"valid": valid, "reasons": [], "checks": {}}
+
+    def publish(*, claims, corpus, operation, revision, upload):
+        # Stands in for the unbuilt publication seam with the existing in-memory path.
+        archive = store.objects[upload["object_path"]]
+        return imports.import_archive(
+            claims, corpus, operation, revision, upload["filename"], archive
+        )
+
+    monkeypatch.setattr(corpus_upload_validation, "core_preflight", lambda: preflight)
+    monkeypatch.setattr(imports, "publish_stored_upload", publish)
     return SimpleNamespace(
+        owner=claims["sub"],
+        store=store,
+        validated=validated,
         corpus=corpus,
         operation=operation,
         data=data,
@@ -79,12 +104,24 @@ def configured(monkeypatch, tmp_path):
     )
 
 
-def upload(api, fixture, *, data=None, name="tiny.corpus", headers=None):
+def upload(api, fixture, *, data=None, name="tiny.corpus", headers=None, row=None, **extra):
+    if row is None:
+        row = fixture.store.add(
+            fixture.owner,
+            fixture.data if data is None else data,
+            filename=name,
+            state="uploaded",
+            **extra,
+        )
+    fixture.row = row
     return api.post(
         fixture.path,
         headers=fixture.headers if headers is None else headers,
-        data={"operation_id": str(fixture.operation), "expected_revision": "1"},
-        files={"file": (name, fixture.data if data is None else data)},
+        json={
+            "operation_id": str(fixture.operation),
+            "expected_revision": 1,
+            "upload_id": row["id"],
+        },
     )
 
 
@@ -99,24 +136,85 @@ def test_validated_initial_import_dispatches_exact_bytes_once(configured):
     assert result.headers["cache-control"] == "no-store"
     assert len(configured.dispatches) == 1
     assert configured.dispatches[0][1:] == ("tiny.corpus", configured.data)
+    assert configured.row["state"] == "consumed"
+    assert configured.row["consumed_operation"] == str(configured.operation)
+    assert configured.row["verification"] == "unverified"
+    assert configured.validated == [len(configured.data)]
+
+
+def test_consumed_upload_returns_its_import_without_dispatching(configured):
+    with TestClient(app_module.app) as api:
+        assert upload(api, configured).status_code == 201
+        again = upload(api, configured, row=configured.row)
+        configured.operation = uuid4()
+        other = upload(api, configured, row=configured.row)
+    assert again.status_code == 200 and again.json()["state"] == "completed"
+    assert other.status_code == 410
+    assert len(configured.dispatches) == 1
+
+
+def test_import_waits_for_core_preflight(configured, monkeypatch):
+    monkeypatch.setattr(corpus_upload_validation, "core_preflight", REAL_CORE_PREFLIGHT)
+    with TestClient(app_module.app) as api:
+        response = upload(api, configured)
+    assert response.status_code == 501 and "preflight_archive" in response.json()["detail"]
+    assert configured.row["state"] == "uploaded" and configured.row["verification"] is None
+    assert configured.calls == configured.dispatches == []
+
+
+def test_import_waits_for_the_publication_seam(configured, monkeypatch):
+    monkeypatch.setattr(imports, "publish_stored_upload", REAL_PUBLISH)
+    with TestClient(app_module.app) as api:
+        response = upload(api, configured)
+    assert response.status_code == 501
+    assert "Publishing stored corpus uploads" in response.json()["detail"]
+    assert configured.row["state"] == "uploaded"
+    assert configured.row["verification"] == "unverified"
+    assert configured.calls == configured.dispatches == []
+
+
+def test_multipart_archives_are_no_longer_accepted(configured):
+    with TestClient(app_module.app) as api:
+        response = api.post(
+            configured.path,
+            headers=configured.headers,
+            data={"operation_id": str(configured.operation), "expected_revision": "1"},
+            files={"file": ("tiny.corpus", b"archive")},
+        )
+    assert response.status_code == 422
+    assert configured.calls == configured.dispatches == []
 
 
 @pytest.mark.parametrize(
-    "kind,status", [("auth", 401), ("format", 415), ("invalid", 422), ("size", 413)]
+    "kind,status",
+    [
+        ("auth", 401),
+        ("format", 415),
+        ("invalid", 422),
+        ("pending", 409),
+        ("expired", 410),
+        ("foreign", 404),
+    ],
 )
 def test_rejected_upload_never_admits_or_dispatches(configured, kind, status):
-    kwargs = (
-        {"headers": {}}
-        if kind == "auth"
-        else (
-            {"name": "tiny.zip"}
-            if kind == "format"
-            else ({"data": b"broken"} if kind == "invalid" else {"data": b"x" * 3_000_001})
-        )
-    )
+    kwargs = {
+        "auth": {"headers": {}},
+        "format": {"name": "tiny.zip"},
+        "invalid": {"data": b"broken"},
+        "pending": {"state": "pending"},
+        "expired": {"state": "expired"},
+    }.get(kind, {})
+    if kind == "foreign":
+        kwargs = {"row": configured.store.add(str(uuid4()), configured.data, state="uploaded")}
+    if "state" in kwargs:
+        kwargs = {
+            "row": configured.store.add(configured.owner, configured.data, state=kwargs["state"])
+        }
     with TestClient(app_module.app) as api:
         assert upload(api, configured, **kwargs).status_code == status
     assert configured.calls == configured.dispatches == []
+    if kind == "invalid":
+        assert configured.row["state"] == "rejected"
 
 
 def test_foreign_corpus_is_denied_before_validation(configured, monkeypatch):

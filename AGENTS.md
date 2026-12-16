@@ -39,7 +39,12 @@ The converter executables are `CORPORA_TEI_TO_TF_BIN`, `CORPORA_EPUB_TO_TF_BIN`,
 `CORPORA_VALIDATE_BIN` runs bounded user-authenticated archive validation.
 Never forward a client-supplied server path or legacy conversion job ID to it.
 Conversion uploads are bounded to 3 MB and responses to 4 MB; never claim a
-score-gated PDF has Text-Fabric output. The Vercel project `corpora-api` owns `api.exegia.co`. Hosted clients use
+score-gated PDF has Text-Fabric output. `.corpus` archives up to 200 MB never pass
+through a function: clients upload them to the private `corpus-uploads` bucket through
+`POST /v1/corpus-uploads` signed URLs, and routes take an `upload_id`. Never read a
+stored archive whole in a function; stream it or use range reads. Full validation runs
+on the user's machine; the server runs only Core's bounded preflight
+(`corpus_upload_validation.py`, waiting on exegia/corpora-core#229). The Vercel project `corpora-api` owns `api.exegia.co`. Hosted clients use
 `/v1` for the API and `/v1/mcp/` for source-check tools.
 
 ## Commands

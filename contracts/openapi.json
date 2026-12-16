@@ -1646,48 +1646,6 @@
         "title": "Body_create_ingestion_v1_ingest_post",
         "type": "object"
       },
-      "Body_initial_import_v1_corpora__corpus_id__imports_post": {
-        "properties": {
-          "expected_revision": {
-            "exclusiveMaximum": 9.223372036854776e+18,
-            "minimum": 1.0,
-            "title": "Expected Revision",
-            "type": "integer"
-          },
-          "file": {
-            "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "type": "string"
-          },
-          "operation_id": {
-            "format": "uuid",
-            "title": "Operation Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation_id",
-          "expected_revision",
-          "file"
-        ],
-        "title": "Body_initial_import_v1_corpora__corpus_id__imports_post",
-        "type": "object"
-      },
-      "Body_validate_corpus_upload_v1_validate_post": {
-        "properties": {
-          "file": {
-            "contentMediaType": "application/octet-stream",
-            "description": "Corpus archive",
-            "title": "File",
-            "type": "string"
-          }
-        },
-        "required": [
-          "file"
-        ],
-        "title": "Body_validate_corpus_upload_v1_validate_post",
-        "type": "object"
-      },
       "BrowserSelection": {
         "additionalProperties": false,
         "properties": {
@@ -2158,6 +2116,36 @@
           "sequence"
         ],
         "title": "CorpusImportInfo",
+        "type": "object"
+      },
+      "CorpusImportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "exclusiveMaximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "operation_id": {
+            "description": "Reuse the same UUID for identical retries.",
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "upload_id": {
+            "description": "A completed upload from POST /v1/corpus-uploads.",
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "expected_revision",
+          "upload_id"
+        ],
+        "title": "CorpusImportRequest",
         "type": "object"
       },
       "CorpusIndexResponse": {
@@ -2894,6 +2882,98 @@
           "updated_at"
         ],
         "title": "CorpusSummary",
+        "type": "object"
+      },
+      "CorpusUpload": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "corpus",
+              "zip"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "rejection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "uploaded",
+              "rejected",
+              "consumed",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unverified",
+                  "verified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "unverified: Core's preflight passed; verified: a full load was reported.",
+            "title": "Verification"
+          }
+        },
+        "required": [
+          "upload_id",
+          "filename",
+          "format",
+          "size",
+          "sha256",
+          "state",
+          "verification",
+          "rejection",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "CorpusUpload",
         "type": "object"
       },
       "CorpusVersionInfo": {
@@ -6042,6 +6122,77 @@
         "title": "StoredCorpusResponse",
         "type": "object"
       },
+      "StoredUploadRef": {
+        "additionalProperties": false,
+        "description": "Request body that names a stored upload instead of carrying archive bytes.",
+        "properties": {
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_id"
+        ],
+        "title": "StoredUploadRef",
+        "type": "object"
+      },
+      "StoredUploadVerdict": {
+        "description": "Core's preflight verdict for a stored upload.",
+        "properties": {
+          "checks": {
+            "additionalProperties": true,
+            "title": "Checks",
+            "type": "object"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unverified",
+                  "verified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification"
+          }
+        },
+        "required": [
+          "upload_id",
+          "filename",
+          "valid",
+          "verification",
+          "reasons",
+          "checks"
+        ],
+        "title": "StoredUploadVerdict",
+        "type": "object"
+      },
       "StructuralLocator": {
         "additionalProperties": false,
         "properties": {
@@ -6326,30 +6477,37 @@
         "title": "TextLocator",
         "type": "object"
       },
-      "UploadTicket": {
+      "UploadRequest": {
+        "additionalProperties": false,
         "properties": {
-          "upload_id": {
-            "format": "uuid",
-            "title": "Upload Id",
+          "filename": {
+            "description": "Plain filename ending in .corpus or .zip (raw Text-Fabric).",
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+\\.(?i:corpus|zip)$",
+            "title": "Filename",
             "type": "string"
           },
-          "upload_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Upload Url"
+          "sha256": {
+            "description": "Lowercase hex SHA-256 of the exact bytes.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "description": "Exact size in bytes.",
+            "exclusiveMinimum": 0.0,
+            "maximum": 200000000.0,
+            "title": "Size",
+            "type": "integer"
           }
         },
         "required": [
-          "upload_id",
-          "upload_url"
+          "filename",
+          "size",
+          "sha256"
         ],
-        "title": "UploadTicket",
+        "title": "UploadRequest",
         "type": "object"
       },
       "ValidationError": {
@@ -6392,69 +6550,6 @@
         "title": "ValidationError",
         "type": "object"
       },
-      "ValidationResponse": {
-        "description": "Legacy-compatible verdict for a caller-owned uploaded corpus archive.",
-        "properties": {
-          "checks": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "title": "Checks",
-            "type": "object"
-          },
-          "corpus": {
-            "title": "Corpus",
-            "type": "string"
-          },
-          "path": {
-            "description": "Uploaded filename, never an internal staging path.",
-            "title": "Path",
-            "type": "string"
-          },
-          "reasons": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Reasons",
-            "type": "array"
-          },
-          "stats": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "integer"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stats"
-          },
-          "valid": {
-            "title": "Valid",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "corpus",
-          "path",
-          "valid",
-          "stats",
-          "reasons",
-          "checks"
-        ],
-        "title": "ValidationResponse",
-        "type": "object"
-      },
       "VisibilityPatch": {
         "additionalProperties": false,
         "properties": {
@@ -6478,6 +6573,130 @@
           "visibility"
         ],
         "title": "VisibilityPatch",
+        "type": "object"
+      },
+      "corpora_api__corpus_uploads__UploadTicket": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "corpus",
+              "zip"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "rejection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "uploaded",
+              "rejected",
+              "consumed",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          },
+          "upload_url": {
+            "description": "Signed Supabase Storage URL. PUT the exact bytes once, with Content-Type application/octet-stream or application/zip.",
+            "title": "Upload Url",
+            "type": "string"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unverified",
+                  "verified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "unverified: Core's preflight passed; verified: a full load was reported.",
+            "title": "Verification"
+          }
+        },
+        "required": [
+          "upload_id",
+          "filename",
+          "format",
+          "size",
+          "sha256",
+          "state",
+          "verification",
+          "rejection",
+          "created_at",
+          "expires_at",
+          "upload_url"
+        ],
+        "title": "UploadTicket",
+        "type": "object"
+      },
+      "corpora_api__epub_jobs__UploadTicket": {
+        "properties": {
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          },
+          "upload_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Url"
+          }
+        },
+        "required": [
+          "upload_id",
+          "upload_url"
+        ],
+        "title": "UploadTicket",
         "type": "object"
       }
     },
@@ -10302,7 +10521,7 @@
     },
     "/v1/corpora/{corpus_id}/imports": {
       "post": {
-        "description": "Store the initial validated .corpus; use one operation UUID for identical retries.",
+        "description": "Import the initial .corpus from a completed upload.\n\nUpload the archive first with POST /v1/corpus-uploads (up to 200 MB). The server\nruns Core's bounded preflight; full loads run on the user's machine. Use one\noperation UUID for identical retries. Until the preflight and Hub publication of\nstored uploads exist, this endpoint returns 501.",
         "operationId": "initial_import_v1_corpora__corpus_id__imports_post",
         "parameters": [
           {
@@ -10318,9 +10537,9 @@
         ],
         "requestBody": {
           "content": {
-            "multipart/form-data": {
+            "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Body_initial_import_v1_corpora__corpus_id__imports_post"
+                "$ref": "#/components/schemas/CorpusImportRequest"
               }
             }
           },
@@ -10366,21 +10585,20 @@
           "409": {
             "description": "Revision, operation identity, or input conflicts"
           },
+          "410": {
+            "description": "Upload expired, was rejected, or was used by another operation"
+          },
           "413": {
-            "description": "Archive exceeds 3000000 bytes"
+            "description": "Archive is too large to publish from the API yet"
           },
           "415": {
             "description": "Expected a .corpus archive with shipped cache"
           },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "Corpus archive failed the preflight"
+          },
+          "501": {
+            "description": "Preflight or Hub publication of stored uploads is not available"
           },
           "503": {
             "description": "Unavailable or uncertain; inspect import status"
@@ -11922,6 +12140,223 @@
         "summary": "Read Corpus Report",
         "tags": [
           "corpus-reports"
+        ]
+      }
+    },
+    "/v1/corpus-uploads": {
+      "post": {
+        "description": "Record an upload and return a signed URL for the client to PUT the archive to.\n\nArchives of up to 200 MB are accepted (Core's limits: 1.5 GB unpacked, 3,000\nfiles, 6,000,000 nodes). The URL accepts one upload; the record expires after\n24 hours unless it is consumed.",
+        "operationId": "create_upload_v1_corpus_uploads_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/corpora_api__corpus_uploads__UploadTicket"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Create Upload",
+        "tags": [
+          "corpus uploads"
+        ]
+      }
+    },
+    "/v1/corpus-uploads/{upload_id}": {
+      "get": {
+        "operationId": "read_upload_v1_corpus_uploads__upload_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorpusUpload"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Read Upload",
+        "tags": [
+          "corpus uploads"
+        ]
+      }
+    },
+    "/v1/corpus-uploads/{upload_id}/complete": {
+      "post": {
+        "description": "Check the stored object against the declared size and SHA-256.\n\nThe object is streamed in chunks; it is never held in memory or on disk.\nA mismatch rejects the upload and deletes the object.",
+        "operationId": "complete_upload_v1_corpus_uploads__upload_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorpusUpload"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Complete Upload",
+        "tags": [
+          "corpus uploads"
+        ]
+      }
+    },
+    "/v1/corpus-uploads/{upload_id}/verified": {
+      "post": {
+        "description": "Report that the archive passed a full Text-Fabric and Context-Fabric load.\n\nFull validation runs on the user's machine (corpora-cli or Core's reader). This\nmarks a preflighted upload `verified`, also after it has been consumed.",
+        "operationId": "report_verified_v1_corpus_uploads__upload_id__verified_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "upload_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Upload Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorpusUpload"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Session verification unavailable"
+          }
+        },
+        "security": [
+          {
+            "SupabaseUserJWT": []
+          }
+        ],
+        "summary": "Report Verified",
+        "tags": [
+          "corpus uploads"
         ]
       }
     },
@@ -14396,7 +14831,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UploadTicket"
+                  "$ref": "#/components/schemas/corpora_api__epub_jobs__UploadTicket"
                 }
               }
             },
@@ -15556,13 +15991,13 @@
     },
     "/v1/validate": {
       "post": {
-        "description": "Upload a .corpus or raw Text-Fabric .zip archive of at most 3 MB. A verified Supabase user token is required. Text-Fabric archives run real Text-Fabric and Context-Fabric load cycles; invalid supported archives return 200 with valid=false and reasons. The path field is the uploaded filename. Server paths, loaded corpus names, and legacy conversion job IDs are not accepted by this hosted endpoint.",
+        "description": "Run Core's bounded preflight on a `.corpus` or raw Text-Fabric `.zip` archive that the caller uploaded through `POST /v1/corpus-uploads` and completed. The body names the upload; archive bytes never pass through this endpoint, and the server reads only the zip central directory and manifest through range reads. Archives may be up to 200 MB (1.5 GB unpacked, 3,000 files, 6,000,000 nodes). Full Text-Fabric and Context-Fabric loads run on the user's machine: a passed preflight makes the upload `unverified`, and `POST /v1/corpus-uploads/{id}/verified` records a successful full load. A failed preflight returns 200 with valid=false and rejects the upload. Until the pinned Core provides the preflight, this endpoint returns 501.",
         "operationId": "validate_corpus_upload_v1_validate_post",
         "requestBody": {
           "content": {
-            "multipart/form-data": {
+            "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Body_validate_corpus_upload_v1_validate_post"
+                "$ref": "#/components/schemas/StoredUploadRef"
               }
             }
           },
@@ -15573,7 +16008,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidationResponse"
+                  "$ref": "#/components/schemas/StoredUploadVerdict"
                 }
               }
             },
@@ -15582,23 +16017,26 @@
           "401": {
             "description": "Missing or invalid bearer token"
           },
-          "413": {
-            "description": "Archive exceeds the upload or expansion limit"
+          "404": {
+            "description": "Unknown upload"
           },
-          "415": {
-            "description": "Unsupported archive format or filename"
+          "409": {
+            "description": "The upload has not been completed"
+          },
+          "410": {
+            "description": "The upload expired, was rejected or was consumed"
           },
           "422": {
-            "description": "Missing upload"
+            "description": "Invalid request body"
+          },
+          "501": {
+            "description": "The stored-archive preflight is not available yet"
           },
           "502": {
-            "description": "Core validator response failed"
+            "description": "The preflight failed to run"
           },
           "503": {
-            "description": "Core validator unavailable"
-          },
-          "504": {
-            "description": "Validation timed out"
+            "description": "Upload storage is unavailable"
           }
         },
         "security": [
@@ -15606,7 +16044,7 @@
             "SupabaseUserJWT": []
           }
         ],
-        "summary": "Validate an uploaded corpus archive",
+        "summary": "Preflight a stored corpus upload",
         "tags": [
           "validation"
         ]
