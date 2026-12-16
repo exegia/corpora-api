@@ -1,7 +1,7 @@
 # The core commit this image is built from. Keep it equal to the revision in
 # pyproject.toml. Its image must exist in the registry before Vercel builds this
 # file: run the "Core image" workflow for a new commit (see Dockerfile.core).
-ARG CORPORA_CORE_REF=92ab406c4e94b4d54386ab3570f9f97e7539b29f
+ARG CORPORA_CORE_REF=342204c5a34ef076ba4e6fc62696c9ac5f415c01
 FROM vcr.vercel.com/corpora-apps/corpora-api/core:${CORPORA_CORE_REF} AS core-builder
 
 FROM python:3.13-slim-bookworm
