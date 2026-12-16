@@ -4,7 +4,7 @@ Full rules are in [`AGENTS.md`](../AGENTS.md); this is the short form. This repo
 Corpora API: FastAPI and FastMCP over the `corpora-core` JSON-lines executable, plus
 bounded TEI, EPUB, and PDF conversion uploads. The API uses Vercel's container runtime;
 [corpora-docs](https://github.com/exegia/corpora-docs) publishes the API guides.
-`POST /v1/validate` accepts bounded archive uploads with verified user JWT auth.
+`.corpus` archives (up to 200 MB) go to Storage through `POST /v1/corpus-uploads` signed URLs; `POST /v1/validate` and imports take an `upload_id` with verified user JWT auth and run only Core's bounded preflight.
 It invokes `CORPORA_VALIDATE_BIN`; client paths and legacy job IDs are not valid
 hosted targets.
 
