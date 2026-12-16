@@ -71,7 +71,9 @@ def configured(monkeypatch, tmp_path):
         pytest.fail("Unexpected RPC " + name)
 
     monkeypatch.setattr(edits.CreationRPC, "call", rpc)
-    monkeypatch.setattr(edits, "run_import_worker", lambda *args, **kwargs: dispatches.append(args))
+    monkeypatch.setattr(
+        edits, "run_version_save_worker", lambda *args, **kwargs: dispatches.append(args)
+    )
     return SimpleNamespace(
         corpus=corpus,
         operation=operation,
@@ -143,7 +145,7 @@ def test_failure_after_dispatch_records_uncertainty(configured, monkeypatch):
     def fail(*_args, **_kwargs):
         raise TimeoutError("uncertain")
 
-    monkeypatch.setattr(edits, "run_import_worker", fail)
+    monkeypatch.setattr(edits, "run_version_save_worker", fail)
     with TestClient(app.app) as api:
         response = api.patch(
             f"/v1/corpora/{configured.corpus}/manifest",

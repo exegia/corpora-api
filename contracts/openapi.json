@@ -10521,7 +10521,7 @@
     },
     "/v1/corpora/{corpus_id}/imports": {
       "post": {
-        "description": "Import the initial .corpus from a completed upload.\n\nUpload the archive first with POST /v1/corpus-uploads (up to 200 MB). The server\nruns Core's bounded preflight; full loads run on the user's machine. Use one\noperation UUID for identical retries. Until the preflight and Hub publication of\nstored uploads exist, this endpoint returns 501.",
+        "description": "Import the initial .corpus from a completed upload.\n\nUpload the archive first with POST /v1/corpus-uploads (up to 200 MB). The server\nruns Core's bounded preflight, then streams the stored archive unchanged to the\ncorpus's private repository as one file; it never unpacks or loads it. Full loads\nrun on the user's machine, and the upload stays `unverified` until one is reported\nwith POST /v1/corpus-uploads/{id}/verified. Use one operation UUID for identical\nretries. Until the pinned Core provides the preflight, this endpoint returns 501.",
         "operationId": "initial_import_v1_corpora__corpus_id__imports_post",
         "parameters": [
           {
@@ -10588,9 +10588,6 @@
           "410": {
             "description": "Upload expired, was rejected, or was used by another operation"
           },
-          "413": {
-            "description": "Archive is too large to publish from the API yet"
-          },
           "415": {
             "description": "Expected a .corpus archive with shipped cache"
           },
@@ -10598,7 +10595,7 @@
             "description": "Corpus archive failed the preflight"
           },
           "501": {
-            "description": "Preflight or Hub publication of stored uploads is not available"
+            "description": "Core's preflight is not available in the pinned Core"
           },
           "503": {
             "description": "Unavailable or uncertain; inspect import status"

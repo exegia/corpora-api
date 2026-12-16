@@ -67,7 +67,7 @@ def test_worker_transfers_secrets_only_via_stdin_and_releases_capacity(claim, mo
         ),
     )
     with worker.ImportSlot() as slot:
-        worker.run_import_worker(claim, "tiny.corpus", b"archive", slot=slot)
+        worker.run_version_save_worker(claim, "tiny.corpus", b"archive", slot=slot)
     assert len(processes) == 1 and processes[0].poll() == 0 and slot.released
 
 
@@ -107,7 +107,7 @@ def test_capacity_is_retained_until_timed_out_worker_finishes(claim, monkeypatch
     monkeypatch.setattr(slot, "release", released)
     try:
         with slot, pytest.raises(TimeoutError):
-            worker.run_import_worker(claim, "tiny.corpus", b"archive", slot=slot)
+            worker.run_version_save_worker(claim, "tiny.corpus", b"archive", slot=slot)
         assert not slot.released
         with pytest.raises(worker.HTTPException):
             with worker.ImportSlot():
@@ -119,10 +119,23 @@ def test_capacity_is_retained_until_timed_out_worker_finishes(claim, monkeypatch
         pass
 
 
+BASE = {
+    "sequence": 1,
+    "commit_sha": "a" * 40,
+    "retained_ref": "corpora-op-base",
+    "archive_size": 4,
+    "archive_sha256": "e" * 64,
+}
+
+
+@pytest.fixture
+def saved(claim):
+    return replace(claim, expected_sequence=1, expected_parent_sha="a" * 40)
+
+
 @pytest.fixture
 def pipeline(monkeypatch):
     calls = []
-    stage = SimpleNamespace()
 
     def staged(*_):
         calls.append("upload-stage")
@@ -132,16 +145,26 @@ def pipeline(monkeypatch):
         calls.append("publish")
         return SimpleNamespace(commit_sha="d" * 40)
 
-    monkeypatch.setattr(worker, "CorpusHubStager", lambda *_: SimpleNamespace(stage=staged))
-    monkeypatch.setattr(worker, "CorpusPublicationClaim", lambda *_: stage)
+    monkeypatch.setattr(
+        worker,
+        "CorpusHubStager",
+        lambda *_: SimpleNamespace(stage=staged, _read_verified_bytes=lambda *_: b"base"),
+    )
+    monkeypatch.setattr(worker, "CorpusPublicationClaim", lambda *_: object())
     monkeypatch.setattr(worker, "prepare_corpus_archive", lambda *_a, **_k: object())
-    monkeypatch.setattr(worker, "CorpusHubPublisher", lambda *_: SimpleNamespace(publish=publish))
+    monkeypatch.setattr(
+        worker,
+        "CorpusHubPublisher",
+        lambda *_: SimpleNamespace(publish=publish, _check_private_ref=lambda *_: None),
+    )
     return calls
 
 
 @pytest.mark.parametrize("outcome", [False, "lost-ack"])
-def test_unconfirmed_durable_stage_never_starts_publication(claim, pipeline, monkeypatch, outcome):
+def test_unconfirmed_durable_stage_never_starts_publication(saved, pipeline, monkeypatch, outcome):
     def rpc(_self, name, params):
+        if name == "corpora_version_save_base":
+            return BASE
         pipeline.append(name)
         if outcome == "lost-ack":
             raise TimeoutError("Lost acknowledgement")
@@ -149,58 +172,53 @@ def test_unconfirmed_durable_stage_never_starts_publication(claim, pipeline, mon
 
     monkeypatch.setattr(worker.CreationRPC, "call", rpc)
     with pytest.raises((ValueError, TimeoutError)):
-        worker.execute_import(claim, "tiny.corpus", b"archive", time.monotonic() + 1)
-    assert pipeline == ["upload-stage", "corpora_stage_import"]
+        worker.execute_version_save(saved, "tiny.corpus", b"archive", time.monotonic() + 1)
+    assert pipeline == ["upload-stage", "corpora_stage_version_save"]
 
 
 @pytest.mark.parametrize("committed", [True, False])
-def test_lost_completion_ack_only_observes_exact_result(claim, pipeline, monkeypatch, committed):
+def test_lost_completion_ack_only_observes_exact_result(saved, pipeline, monkeypatch, committed):
     completion = []
 
     def rpc(_self, name, params):
+        if name == "corpora_version_save_base":
+            return BASE
         pipeline.append(name)
-        if name == "corpora_stage_import":
+        if name == "corpora_stage_version_save":
             return True
-        if name == "corpora_complete_import":
+        if name == "corpora_complete_version_save":
             completion.append(params)
             raise TimeoutError("Lost acknowledgement")
-        assert name == "corpora_find_import_result" and params == completion[0]
+        assert name == "corpora_find_version_save_result" and params == completion[0]
         assert params["p_sha"] == "d" * 40
         return committed
 
     monkeypatch.setattr(worker.CreationRPC, "call", rpc)
     if committed:
-        worker.execute_import(claim, "tiny.corpus", b"archive", time.monotonic() + 1)
+        worker.execute_version_save(saved, "tiny.corpus", b"archive", time.monotonic() + 1)
     else:
         with pytest.raises(TimeoutError):
-            worker.execute_import(claim, "tiny.corpus", b"archive", time.monotonic() + 1)
+            worker.execute_version_save(saved, "tiny.corpus", b"archive", time.monotonic() + 1)
     assert pipeline == [
         "upload-stage",
-        "corpora_stage_import",
+        "corpora_stage_version_save",
         "publish",
-        "corpora_complete_import",
-        "corpora_find_import_result",
+        "corpora_complete_version_save",
+        "corpora_find_version_save_result",
     ]
 
 
-def test_noninitial_claim_never_uploads(claim, pipeline):
+def test_initial_claim_never_uses_the_inline_save_path(claim, pipeline):
+    # Initial imports stream their stored upload (`execute_stream_import`).
     with pytest.raises(ValueError, match="Invalid corpus version parent"):
-        worker.execute_import(
-            replace(claim, expected_sequence=1), "tiny.corpus", b"archive", time.monotonic() + 1
-        )
+        worker.execute_version_save(claim, "tiny.corpus", b"archive", time.monotonic() + 1)
     assert not pipeline
 
 
 def test_subsequent_save_pins_and_validates_base_before_publication(claim, monkeypatch):
     claim = replace(claim, expected_sequence=1, expected_parent_sha="a" * 40)
     events = []
-    base = {
-        "sequence": 1,
-        "commit_sha": "a" * 40,
-        "retained_ref": "corpora-op-base",
-        "archive_size": 4,
-        "archive_sha256": "e" * 64,
-    }
+    base = BASE
 
     def rpc(_self, name, params):
         events.append(name)
@@ -243,7 +261,7 @@ def test_subsequent_save_pins_and_validates_base_before_publication(claim, monke
     monkeypatch.setattr(worker, "CorpusHubPublisher", Publisher)
     monkeypatch.setattr(worker, "CorpusPublicationClaim", lambda *_: object())
     monkeypatch.setattr(worker, "prepare_corpus_archive", prepare)
-    worker.execute_import(claim, "new.corpus", b"new", time.monotonic() + 1)
+    worker.execute_version_save(claim, "new.corpus", b"new", time.monotonic() + 1)
     assert events == [
         "corpora_version_save_base",
         "verify-ref",

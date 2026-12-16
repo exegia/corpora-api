@@ -1,6 +1,5 @@
 """Authenticated initial imports into an already provisioned private corpus."""
 
-import hashlib
 import os
 from collections.abc import Mapping
 from dataclasses import fields
@@ -13,10 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from corpora_api import corpus_uploads as uploads
 from corpora_api.auth import require_user
-from corpora_api.corpus_archive_prepare import prepare_corpus_archive
 from corpora_api.corpus_creation import CreationRPC, _session, require_creation_config
-from corpora_api.corpus_hub_publish import publication_files
-from corpora_api.corpus_hub_stage import CorpusStageError
 from corpora_api.corpus_metadata import (
     CorpusMetadataConflict,
     CorpusMetadataError,
@@ -24,8 +20,6 @@ from corpora_api.corpus_metadata import (
 )
 from corpora_api.corpus_metadata_api import read_metadata
 from corpora_api.corpus_save_claim import ClaimedCorpusSave
-from corpora_api.corpus_upload_validation import publish_stored_upload
-from corpora_api.validation import ValidationBridge
 
 router = APIRouter(tags=["Corpora"])
 
@@ -112,7 +106,13 @@ def import_corpus(
     revision: int,
     upload: UUID,
 ) -> tuple[CorpusImportInfo, int]:
-    """Import a completed upload: preflight it, then hand it to the publication seam."""
+    """Import a completed upload: preflight it, then stream it to the corpus's Hub repo.
+
+    The stored `.corpus` is published as one file. The server never unpacks or loads
+    it; the upload stays `unverified` until the client reports a full load.
+    """
+    from corpora_api.corpus_import_worker import ImportSlot
+
     require_creation_config(creating=True)
     read_metadata(claims, corpus)
     owner = str(claims["sub"])
@@ -128,55 +128,23 @@ def import_corpus(
             row, verdict = uploads.preflight_upload(client, owner, row)
             if not verdict["valid"]:
                 raise HTTPException(422, "Corpus archive failed the preflight")
-        result = publish_stored_upload(
-            claims=claims, corpus=corpus, operation=operation, revision=revision, upload=row
-        )
-        if result[0].state == "completed":
+        with ImportSlot() as slot:
+            info, status = _publish(claims, corpus, operation, revision, row, slot)
+        if info.state == "completed":
             uploads.transition(client, owner, upload, "consumed", p_operation=str(operation))
-        return result
+        return info, status
 
 
-def import_archive(
+def _publish(
     claims: Mapping[str, Any],
     corpus: UUID,
     operation: UUID,
     revision: int,
-    filename: str,
-    archive: bytes,
-) -> tuple[CorpusImportInfo, int]:
-    """In-memory publication of a small archive: unpacks it and runs full loads.
-
-    No route calls this for stored uploads; see `publish_stored_upload`.
-    """
-    from corpora_api.corpus_import_worker import ImportSlot
-
-    require_creation_config(creating=True)
-    read_metadata(claims, corpus)
-    with ImportSlot() as slot:
-        return _import_corpus(claims, corpus, operation, revision, filename, archive, slot)
-
-
-def _import_corpus(
-    claims: Mapping[str, Any],
-    corpus: UUID,
-    operation: UUID,
-    revision: int,
-    filename: str,
-    archive: bytes,
+    row: dict[str, Any],
     slot: Any,
 ) -> tuple[CorpusImportInfo, int]:
-    from corpora_api.corpus_import_worker import run_import_worker
+    from corpora_api.corpus_import_worker import run_stream_import_worker
 
-    if not filename.lower().endswith(".corpus"):
-        raise HTTPException(415, "Import a validated .corpus archive with its shipped cache")
-    digest = hashlib.sha256(archive).hexdigest()
-    try:
-        prepared = prepare_corpus_archive(
-            filename, archive, digest, ValidationBridge(), expected_format="corpus"
-        )
-        publication_files(prepared)
-    except (ValueError, CorpusStageError):
-        raise HTTPException(422, "Corpus archive or storage layout is invalid") from None
     session = _session(claims)
     rpc = CreationRPC()
     value = rpc.call(
@@ -186,8 +154,8 @@ def _import_corpus(
             "p_corpus": str(corpus),
             "p_operation": str(operation),
             "p_revision": revision,
-            "p_digest": digest,
-            "p_size": len(archive),
+            "p_digest": row["declared_sha256"],
+            "p_size": row["declared_bytes"],
         },
     )
     if not isinstance(value, dict) or value.get("status") != "claimed":
@@ -202,7 +170,7 @@ def _import_corpus(
             "session_id": session["p_session"],
             "expected_sequence": 0,
             "expected_parent_sha": None,
-            "input_sha256": digest,
+            "input_sha256": row["declared_sha256"],
             "input_format": "corpus",
             "metadata_revision": revision,
             "repo_id": f"{os.environ['HF_CORPUS_ORGANIZATION']}/corpus-{corpus}",
@@ -211,7 +179,7 @@ def _import_corpus(
         },
     )
     try:
-        run_import_worker(claim, filename, archive, slot=slot)
+        run_stream_import_worker(claim, row, slot=slot)
     except Exception:
         try:
             rpc.call(
@@ -240,10 +208,9 @@ def _import_corpus(
         404: {"description": "Corpus is missing or not accessible"},
         409: {"description": "Revision, operation identity, or input conflicts"},
         410: {"description": "Upload expired, was rejected, or was used by another operation"},
-        413: {"description": "Archive is too large to publish from the API yet"},
         415: {"description": "Expected a .corpus archive with shipped cache"},
         422: {"description": "Corpus archive failed the preflight"},
-        501: {"description": "Preflight or Hub publication of stored uploads is not available"},
+        501: {"description": "Core's preflight is not available in the pinned Core"},
         503: {"description": "Unavailable or uncertain; inspect import status"},
     },
 )
@@ -257,9 +224,11 @@ async def initial_import(
     """Import the initial .corpus from a completed upload.
 
     Upload the archive first with POST /v1/corpus-uploads (up to 200 MB). The server
-    runs Core's bounded preflight; full loads run on the user's machine. Use one
-    operation UUID for identical retries. Until the preflight and Hub publication of
-    stored uploads exist, this endpoint returns 501.
+    runs Core's bounded preflight, then streams the stored archive unchanged to the
+    corpus's private repository as one file; it never unpacks or loads it. Full loads
+    run on the user's machine, and the upload stays `unverified` until one is reported
+    with POST /v1/corpus-uploads/{id}/verified. Use one operation UUID for identical
+    retries. Until the pinned Core provides the preflight, this endpoint returns 501.
     """
     result, response.status_code = await run_in_threadpool(
         import_corpus,

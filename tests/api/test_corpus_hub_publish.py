@@ -159,7 +159,8 @@ def candidate(files, *, parent="a" * 40, lfs=frozenset()):
     return objects, commit.oid()
 
 
-def test_subsequent_publication_removes_old_files_and_attests_parent(monkeypatch):
+@pytest.mark.parametrize("base_layout", ["unpacked", "streamed"])
+def test_subsequent_publication_removes_old_files_and_attests_parent(monkeypatch, base_layout):
     corpus, operation, claim_id, publication = (uuid4() for _ in range(4))
     previous = prepared({"tf/removed.tf": b"removed"})
     current = prepared({"tf/added.tf": b"added"})
@@ -187,6 +188,12 @@ def test_subsequent_publication_removes_old_files_and_attests_parent(monkeypatch
         def create_branch(self, *_args, **_kwargs):
             pass
 
+        def get_paths_info(self, _repo, paths, *, revision, **_kwargs):
+            assert revision == "a" * 40
+            # A streamed import stores only `.corpora/source.corpus` at the base.
+            kept = [p for p in paths if base_layout == "unpacked" or p == hub_publish.SOURCE_PATH]
+            return [SimpleNamespace(path=p) for p in kept]
+
         def create_commit(self, _repo, changes, **kwargs):
             operations.extend(changes)
             assert kwargs["parent_commit"] == "a" * 40
@@ -200,9 +207,8 @@ def test_subsequent_publication_removes_old_files_and_attests_parent(monkeypatch
     attestation = publisher.publish(
         CorpusPublicationClaim(stage, publication), current, deadline=100, previous=previous
     )
-    assert [op.path_in_repo for op in operations if isinstance(op, CommitOperationDelete)] == [
-        "tf/removed.tf"
-    ]
+    deleted = [op.path_in_repo for op in operations if isinstance(op, CommitOperationDelete)]
+    assert deleted == (["tf/removed.tf"] if base_layout == "unpacked" else [])
     assert attestation.parent_sha == "a" * 40
     assert attestation.commit_sha == sha
 

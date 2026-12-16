@@ -44,7 +44,11 @@ through a function: clients upload them to the private `corpus-uploads` bucket t
 `POST /v1/corpus-uploads` signed URLs, and routes take an `upload_id`. Never read a
 stored archive whole in a function; stream it or use range reads. Full validation runs
 on the user's machine; the server runs only Core's bounded preflight
-(`corpus_upload_validation.py`, waiting on exegia/corpora-core#229). The Vercel project `corpora-api` owns `api.exegia.co`. Hosted clients use
+(`corpus_upload_validation.py`, waiting on exegia/corpora-core#229). An initial import
+streams the stored `.corpus` unchanged to the corpus's private Hub repo as one LFS file
+(`corpus_hub_stream.py`): no unpacking and no Text-Fabric or Context-Fabric load on the
+server or on Hugging Face, and the upload stays `unverified` until a full load is
+reported. Version saves, edits and staging reads still carry whole archives up to 3 MB. The Vercel project `corpora-api` owns `api.exegia.co`. Hosted clients use
 `/v1` for the API and `/v1/mcp/` for source-check tools.
 
 ## Commands

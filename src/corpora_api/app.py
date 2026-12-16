@@ -69,7 +69,6 @@ from corpora_api.corpus_metadata_api import router as corpus_metadata_router
 from corpora_api.corpus_readers_api import router as corpus_readers_router
 from corpora_api.corpus_upload_validation import (
     StoredUploadPreflightError,
-    StoredUploadPublicationNotConfigured,
     StoredUploadValidationNotConfigured,
 )
 from corpora_api.corpus_version_history_api import router as corpus_version_history_router
@@ -502,7 +501,6 @@ async def validation_unsupported(_request: Request, error: ValidationUnsupported
 
 
 @app.exception_handler(StoredUploadValidationNotConfigured)
-@app.exception_handler(StoredUploadPublicationNotConfigured)
 async def stored_upload_not_configured(_request: Request, error: Exception) -> JSONResponse:
     return JSONResponse(status_code=501, content={"detail": str(error)})
 
