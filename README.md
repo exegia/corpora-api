@@ -32,7 +32,48 @@ The CLI's structural operation uses the core default XML options. TEI-specific `
 
 The spelling response keeps its existing flat `start` and `end` fields. The API validates those Unicode scalar offsets with the generated `corpora-schema-types` `TextRange` model from the same pinned core commit used by `Dockerfile.vercel`. Update the Git revision in `pyproject.toml` and `CORPORA_CORE_REF` together when adopting a new core contract. `corpora-core` is private, so installing needs read access to it; CI gets it from the automation App (see `.github/WORKFLOW.md`, "Secrets and variables").
 
-`POST /v1/validate` accepts a multipart `file` upload named `.corpus` or raw Text-Fabric `.zip` and requires a verified Supabase user access token. The response uses the legacy `corpus`, `path`, `valid`, `stats`, and `reasons` fields; `path` is the uploaded filename, never a server path. `checks` is a named map with `null` for non-applicable shipped-cache checks. Invalid supported archives return HTTP 200 with `valid: false`; unsupported formats return 415 and uploads over 3 MB return 413. `.corpus` and raw TF `.zip` data run real Text-Fabric and Context-Fabric loads, including mmap cache reload. The validator route does not accept legacy `path`, loaded `corpus`, or conversion `job_id` targets; the storage publish route separately accepts only an owner-checked, succeeded conversion job and revalidates its stored archive.
+### Corpus uploads up to 200 MB
+
+Vercel caps function request bodies at about 4.5 MB, so `.corpus` archives never pass
+through the API. A client uploads an archive in three steps, with a verified Supabase
+user access token:
+
+1. `POST /v1/corpus-uploads` with `filename` (`.corpus` or raw Text-Fabric `.zip`),
+   `size` in bytes and lowercase hex `sha256`. The API records the upload, chooses the
+   object path `<user id>/<upload id>.<format>` in the private `corpus-uploads`
+   bucket, and returns `upload_url`, a Supabase Storage signed upload URL. An owner can
+   have ten open uploads; each expires after 24 hours unless it is used.
+2. `PUT` the exact bytes to `upload_url` with `Content-Type: application/octet-stream`
+   or `application/zip`. The URL accepts one upload and refuses to overwrite.
+3. `POST /v1/corpus-uploads/{upload_id}/complete`. The API streams the stored object
+   in chunks, never holding it in memory or `/tmp`, and checks its size and SHA-256. A
+   mismatch rejects the upload (422) and deletes the object.
+
+Archives follow Core's limits from `corpus_validate.validator`: 200 MB archive, 1.5 GB
+unpacked, 3,000 files and 6,000,000 nodes. `GET /v1/corpus-uploads/{upload_id}`
+returns the record. Creating an upload also sweeps a small batch of rejected,
+consumed and expired uploads, deleting their objects through the Storage API
+(corpora-data's `corpora_corpus_upload_sweep`). The records, bucket and states come from
+corpora-data `20261216090000_corpus_uploads.sql`.
+
+Full validation (the Text-Fabric and Context-Fabric loads) runs on the user's machine.
+The server runs only Core's bounded preflight of the stored object, without unpacking
+it, through HTTP range reads from Storage. A passed preflight makes the upload
+`unverified`; `POST /v1/corpus-uploads/{upload_id}/verified` records a first
+successful full load and makes it `verified`. The preflight is Core's
+`corpus_validate.preflight_archive(stream, size, name=...)` (exegia/corpora-core#230).
+It reads only the zip central directory, `manifest.yml`, `history.yml` and `otype.tf`,
+and reports the checks `archive_size`, `central_directory`, `members`, `layout`,
+`manifest`, `history` and `node_limit`. The upload's filename is passed as `name`: a
+`.corpus` must have the `corpora/` + `manifest.yml` + `history.yml` layout that Core's
+build writes, and a `.zip` is checked as a raw Text-Fabric zip (`manifest` and `history`
+are `null`).
+
+`POST /v1/validate` takes `{"upload_id": ...}` for a completed upload owned by the
+caller and returns Core's preflight verdict: `upload_id`, `filename`, `valid`,
+`verification`, `reasons` and `checks`. A failed preflight returns 200 with
+`valid: false` and rejects the upload. Multipart archives, server paths, loaded corpus
+names and conversion job IDs are not accepted.
 
 `POST /v1/ingest` accepts one multipart `file` plus optional `name`, `language` (BCP 47, default `und`), and `corpus_id` (UUID). UTF-8 `.txt` is the first hosted format: its exact decoded text is preserved in one fragment under a document root and block node. PDF, DOCX, PPTX, HTML, and Markdown require an optional Docling Python worker; without it, those uploads return 503. Unsupported formats return 415, invalid inputs 422, and uploads over 3 MB return 413. Ingestion finishes and its graph is stored before the 202 response; `GET /v1/ingest/{job_id}` polls the saved job and `GET /v1/ingest/{job_id}/download` returns `graph.json`. The result is capped at 4 MB. All three routes require a verified Supabase user token; another user's job returns 404.
 
@@ -126,21 +167,35 @@ The original creation title is retained independently of editable metadata, so
 an identical creation retry still resolves after a title edit. Creation-status
 responses report that original title; the metadata route returns the current one.
 After applying `corpus_initial_import`, an owner or configured superadmin can
-upload initial content with `POST /v1/corpora/{id}/imports`. Send multipart fields
+upload initial content with `POST /v1/corpora/{id}/imports`. Send JSON with
 `operation_id` (a new client UUID), `expected_revision` (the current metadata
-revision), and `file` (a `.corpus` archive, at most 3 MB). The archive must pass
-the real core validator and contain one Text-Fabric root with one retained
-Context-Fabric `.cfr` cache. Original files and their bytes are preserved; managed
-storage paths `.corpora`, `.corpora-staging`, and `.gitattributes` are reserved.
+revision), and `upload_id` (a completed `.corpus` upload, see "Corpus uploads up to
+200 MB"). The API preflights the upload if needed, then streams the stored archive,
+unchanged, from Supabase Storage to the corpus's private Hugging Face repository as one
+file, `.corpora/source.corpus`. The server never unpacks it and never runs a
+Text-Fabric or Context-Fabric load, on the server or on Hugging Face; the upload stays
+`unverified` until the client reports a full load with
+`POST /v1/corpus-uploads/{upload_id}/verified`. The upload becomes `consumed` once its
+import completes; retrying with the same operation returns that import. An archive that
+fails the preflight returns 422 and the upload is rejected.
 The API checks the live session before validation and again when admitting the
 operation. Only a corpus with completed repository creation and no content head
 can be imported. An operation already admitted before logout may finish.
 
-The import worker stages the archive in the private repository, persists its
-publication claim, uploads content to a retained operation branch, and verifies
-the downloaded Git tree and every file (including LFS payloads). Only then does
-one database transaction record version 1, advance the head, and mark metadata
-`ready`. This does not make the corpus public or expose its Hugging Face repository.
+The import worker reads the stored object once, through one streaming HTTP range
+request at a time, and sends it to the Hub's LFS storage: nothing is held in memory
+beyond a 1 MiB network chunk and nothing is written to `/tmp`. `huggingface_hub`
+would hash a file object in full before uploading it and its Xet path accepts only
+paths and bytes, so the worker gives the SDK the size and SHA-256 that the upload's
+`complete` step already checked and forces the LFS protocol (single part or
+multipart). The worker hashes what it streams and refuses to commit unless the bytes
+match. It commits the object to `.corpora-staging/<operation>/<claim>.corpus` on
+`corpora-stage-<operation>`, reads the Hub's LFS pointer back, and only then persists
+the publication claim. The retained branch `corpora-op-<operation>` then gets one
+commit that copies that LFS object to `.corpora/source.corpus` and adds
+`.gitattributes`; no bytes move again. After the branch, the commit's parent and both
+LFS pointers (size and SHA-256) are read back, one database transaction records
+version 1, advances the head, and marks metadata `ready`. This does not make the corpus public or expose its Hugging Face repository.
 A confirmed first import returns 201. An identical completed retry returns 200;
 an existing in-flight or uncertain operation returns 202 without dispatching
 another worker. Changed input or revision for the same UUID returns 409.
@@ -148,7 +203,11 @@ another worker. Changed input or revision for the same UUID returns 409.
 owner or superadmin; foreign or missing operations return 404. Responses are
 `Cache-Control: no-store` and never contain storage credentials or repository IDs.
 
-There are two local worker slots and a 120-second worker deadline. Lost admission
+There are two local worker slots. An import worker has a 240-second deadline, below
+the function's `maxDuration`; a 200 MB upload needs under 1 MB/s end to end to fit.
+Version saves keep a 120-second deadline and still send their archive inline (3 MB).
+corpora-data's import records still cap `archive_size` at 3,000,000 bytes, so a larger
+import fails at admission with 503 until corpora-data raises that limit. Lost admission
 acknowledgements, capacity exhaustion, and uncertain worker outcomes return 503;
 check the operation status using the same UUID. Git branch creation and commit
 publication are not automatically redispatched. The SDK may retry content-addressed
@@ -156,12 +215,13 @@ LFS transfers. An uncertain operation blocks a new import. After applying
 `uncertain_import_recovery`, the owner or superadmin can POST to
 `/v1/corpora/{id}/imports/{operation_id}/reconcile`: an unstaged operation can
 be safely marked failed, while a staged operation completes only after its
-published candidate is verified. Unavailable or ambiguous evidence leaves the
+published candidate is verified from the Hub's LFS pointers and commit parent,
+without downloading the archive. Unavailable or ambiguous evidence leaves the
 operation uncertain; reconciliation never redispatches a Hub write. If the
 operation branch exists but still points to its original parent, the owner or
 superadmin can explicitly POST to `/v1/corpora/{id}/imports/{operation_id}/resume`.
-The retry uses the same staged bytes and a Git parent check, so a changed branch
-cannot be overwritten. Completion still requires full read-back verification.
+The retry copies the same staged LFS object with a Git parent check, so a changed
+branch cannot be overwritten. Completion still requires the same read-back.
 
 `GET /v1/corpora/{id}/versions` lists immutable content versions for the owner
 or configured superadmin with a live session. Results are newest first; `limit`

@@ -34,6 +34,7 @@ COPY --from=build \
 COPY --from=build /core/packages/report-worker /core/packages/report-worker
 COPY --from=build /core/packages/corpus-validate /core/packages/corpus-validate
 COPY --from=build /core/packages/tei-to-tf /core/packages/tei-to-tf
+COPY --from=build /core/packages/to-tei /core/packages/to-tei
 COPY --from=build /core/packages/epub-to-tf /core/packages/epub-to-tf
 COPY --from=build /core/packages/pdf-to-tf /core/packages/pdf-to-tf
 COPY --from=build /core/generated/python /core/generated/python

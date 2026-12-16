@@ -1081,7 +1081,7 @@ def _exercise_real_edit_route(api, corpus, admin, foreign, monkeypatch, archive,
         def lose_before_staging(*args, **kwargs):
             raise TimeoutError("Simulated timeout before the staging receipt")
 
-        patch.setattr(edit_api, "run_import_worker", lose_before_staging)
+        patch.setattr(edit_api, "run_version_save_worker", lose_before_staging)
         lost_id = str(uuid4())
         lost = api.patch(
             path,
@@ -1116,7 +1116,7 @@ def _exercise_real_edit_route(api, corpus, admin, foreign, monkeypatch, archive,
             is False
         )
 
-        patch.setattr(edit_api, "run_import_worker", publish)
+        patch.setattr(edit_api, "run_version_save_worker", publish)
         assert (
             api.patch(
                 path, headers={"Authorization": "Bearer " + foreign[1]}, json=body

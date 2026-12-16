@@ -20,7 +20,7 @@ from corpora_api.corpus_creation import CreationRPC, _session, require_creation_
 from corpora_api.corpus_hub_deadline import DeadlineCorpusHubReader
 from corpora_api.corpus_hub_read import CorpusHubReadError
 from corpora_api.corpus_import_api import _claim
-from corpora_api.corpus_import_worker import ImportSlot, run_import_worker
+from corpora_api.corpus_import_worker import ImportSlot, run_version_save_worker
 from corpora_api.corpus_metadata import (
     CorpusMetadataConflict,
     CorpusMetadataError,
@@ -247,7 +247,9 @@ async def _edit(
             },
         )
         try:
-            await run_in_threadpool(run_import_worker, claim, "edit.corpus", archive, slot=slot)
+            await run_in_threadpool(
+                run_version_save_worker, claim, "edit.corpus", archive, slot=slot
+            )
         except Exception:
             try:
                 await run_in_threadpool(

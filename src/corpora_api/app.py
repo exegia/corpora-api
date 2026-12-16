@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastmcp import FastMCP
 from starlette.background import BackgroundTask
 
-from corpora_api import corpus_report_routes, epub_jobs
+from corpora_api import corpus_report_routes, corpus_uploads, epub_jobs
 from corpora_api.auth import (
     SessionCheckUnavailable,
     UserAuthError,
@@ -67,6 +67,9 @@ from corpora_api.corpus_metadata import (
 )
 from corpora_api.corpus_metadata_api import router as corpus_metadata_router
 from corpora_api.corpus_readers_api import router as corpus_readers_router
+from corpora_api.corpus_upload_validation import (
+    StoredUploadPreflightError,
+)
 from corpora_api.corpus_version_history_api import router as corpus_version_history_router
 from corpora_api.drafts import DraftStore
 from corpora_api.ingest import (
@@ -139,7 +142,6 @@ from corpora_api.models import (
     StoredCorpusResponse,
     StructureRequest,
     TFCheckReport,
-    ValidationResponse,
 )
 from corpora_api.project_corpora_api import router as project_corpora_router
 from corpora_api.project_discovery_api import router as project_discovery_router
@@ -160,7 +162,6 @@ from corpora_api.tf_check import TFArchiveRejected, check_tf_archive
 from corpora_api.thread_store import ThreadStore
 from corpora_api.threads import ScopeConflict, ThreadService
 from corpora_api.validation import (
-    MAX_VALIDATION_ARCHIVE_BYTES,
     ValidationBridge,
     ValidationProtocolError,
     ValidationTimedOut,
@@ -202,6 +203,8 @@ def user_auth_path(path: str) -> bool:
         or _curation_path(path)
         or _report_path(path)
         or path.startswith("/v1/sidecar/epub/jobs/")
+        or path == "/v1/corpus-uploads"
+        or path.startswith("/v1/corpus-uploads/")
         or path.startswith("/v1/storage/")
         or path == "/v1/ai/drafts"
         or path.startswith("/v1/ai/drafts/")
@@ -246,6 +249,7 @@ app = FastAPI(
 app.include_router(project_corpora_router)
 app.include_router(corpus_report_routes.router)
 app.include_router(epub_jobs.router)
+app.include_router(corpus_uploads.router)
 app.include_router(project_members_router)
 app.include_router(project_link_router)
 app.include_router(project_discovery_router)
@@ -317,6 +321,7 @@ async def bearer_auth(request: Request, call_next: Any) -> Any:
             _curation_path(request.url.path)
             or _report_path(request.url.path)
             or request.url.path.startswith("/v1/sidecar/epub/jobs/")
+            or request.url.path.startswith("/v1/corpus-uploads")
         ):
             response.headers["Cache-Control"] = "private, no-store"
         return response
@@ -492,6 +497,13 @@ async def validation_too_large(_request: Request, error: ValidationTooLarge) -> 
 @app.exception_handler(ValidationUnsupported)
 async def validation_unsupported(_request: Request, error: ValidationUnsupported) -> JSONResponse:
     return JSONResponse(status_code=415, content={"detail": str(error)})
+
+
+@app.exception_handler(StoredUploadPreflightError)
+async def stored_upload_preflight_failed(
+    _request: Request, _error: StoredUploadPreflightError
+) -> JSONResponse:
+    return JSONResponse(status_code=502, content={"detail": "Corpus preflight failed to run"})
 
 
 @app.exception_handler(ValidationProtocolError)
@@ -825,34 +837,46 @@ async def check_text_fabric(
 
 @app.post(
     "/v1/validate",
-    response_model=ValidationResponse,
+    response_model=corpus_uploads.StoredUploadVerdict,
     tags=["validation"],
-    summary="Validate an uploaded corpus archive",
+    summary="Preflight a stored corpus upload",
     description=(
-        "Upload a .corpus or raw Text-Fabric .zip archive of at most 3 MB. "
-        "A verified Supabase user token is required. Text-Fabric archives run real "
-        "Text-Fabric and Context-Fabric load cycles; invalid supported archives "
-        "return 200 with valid=false and reasons. The path field is the uploaded "
-        "filename. Server paths, loaded corpus names, and legacy conversion job IDs "
-        "are not accepted by this hosted endpoint."
+        "Run Core's bounded preflight on a `.corpus` or raw Text-Fabric `.zip` archive "
+        "that the caller uploaded through `POST /v1/corpus-uploads` and completed. The "
+        "body names the upload; archive bytes never pass through this endpoint, and the "
+        "server reads only the zip central directory, `manifest.yml`, `history.yml` and "
+        "`otype.tf` through range reads; a `.zip` is checked as a raw Text-Fabric zip. "
+        "Archives may be up to 200 MB (1.5 GB unpacked, 3,000 files, 6,000,000 nodes). "
+        "Full Text-Fabric and Context-Fabric loads run on the user's machine: a passed "
+        "preflight makes the upload `unverified`, and `POST /v1/corpus-uploads/{id}/verified` "
+        "records a successful full load. A failed preflight returns 200 with valid=false "
+        "and rejects the upload, with Core's reasons and per-check results."
     ),
     responses={
         401: {"description": "Missing or invalid user token"},
-        413: {"description": "Archive exceeds the upload or expansion limit"},
-        415: {"description": "Unsupported archive format or filename"},
-        422: {"description": "Missing upload"},
-        502: {"description": "Core validator response failed"},
-        503: {"description": "Core validator unavailable"},
-        504: {"description": "Validation timed out"},
+        404: {"description": "Unknown upload"},
+        409: {"description": "The upload has not been completed"},
+        410: {"description": "The upload expired, was rejected or was consumed"},
+        422: {"description": "Invalid request body"},
+        502: {"description": "The preflight failed to run"},
+        503: {"description": "Upload storage is unavailable"},
     },
 )
-async def validate_corpus_upload(
-    file: Annotated[UploadFile, File(description="Corpus archive")],
-    _user_id: Annotated[str, Depends(require_user)],
-) -> ValidationResponse:
-    archive = await file.read(MAX_VALIDATION_ARCHIVE_BYTES + 1)
-    result = await run_in_threadpool(validator.validate, file.filename or "", archive)
-    return ValidationResponse.model_validate(result)
+def validate_corpus_upload(
+    body: corpus_uploads.StoredUploadRef,
+    user_id: Annotated[str, Depends(require_user)],
+) -> corpus_uploads.StoredUploadVerdict:
+    with corpus_uploads.backend() as client:
+        row = corpus_uploads.require_upload(client, user_id, body.upload_id, ("uploaded",))
+        row, verdict = corpus_uploads.preflight_upload(client, user_id, row)
+        return corpus_uploads.StoredUploadVerdict(
+            upload_id=row["id"],
+            filename=row["filename"],
+            valid=verdict["valid"],
+            verification=row["verification"],
+            reasons=verdict["reasons"],
+            checks=verdict["checks"],
+        )
 
 
 @app.post(
