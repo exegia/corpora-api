@@ -1,6 +1,6 @@
 [project]
 name = "corpora-api"
-version = "2.0.0"
+version = "2.0.1"
 description = "HTTP and MCP interfaces to corpora-core checks and converters"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -43,5 +43,5 @@ line-length = 100
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.uv.sources]
-corpora-corpus-validate = { git = "https://github.com/exegia/corpora-core.git", subdirectory = "packages/corpus-validate", rev = "92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
-corpora-schema-types = { git = "https://github.com/exegia/corpora-core.git", subdirectory = "generated/python", rev = "92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
+corpora-corpus-validate = { git = "https://github.com/exegia/corpora-core.git", subdirectory = "packages/corpus-validate", rev = "342204c5a34ef076ba4e6fc62696c9ac5f415c01" }
+corpora-schema-types = { git = "https://github.com/exegia/corpora-core.git", subdirectory = "generated/python", rev = "342204c5a34ef076ba4e6fc62696c9ac5f415c01" }
