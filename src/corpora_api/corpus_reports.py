@@ -25,7 +25,7 @@ from corpora_api.tf_check import MAX_ARCHIVE_BYTES, MAX_FILES, MAX_UNPACKED_BYTE
 Operation = Literal["inventory", "validate-tei", "site", "markdown", "analyze"]
 _OPERATION_NAMES = {name: name for name in get_args(Operation)}
 _WORKERS = threading.BoundedSemaphore(2)
-WORKER_VERSION = "92ab406c4e94b4d54386ab3570f9f97e7539b29f"
+WORKER_VERSION = "342204c5a34ef076ba4e6fc62696c9ac5f415c01"
 PROVIDER_KEYS = {
     "openai": "OPENAI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",

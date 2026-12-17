@@ -427,9 +427,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "beautifulsoup4", specifier = "==4.14.3" },
-    { name = "corpora-corpus-validate", git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fcorpus-validate&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f" },
+    { name = "corpora-corpus-validate", git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fcorpus-validate&rev=342204c5a34ef076ba4e6fc62696c9ac5f415c01" },
     { name = "corpora-linking", specifier = "==0.1.0" },
-    { name = "corpora-schema-types", git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f" },
+    { name = "corpora-schema-types", git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=342204c5a34ef076ba4e6fc62696c9ac5f415c01" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "fastmcp", specifier = ">=4,<5" },
     { name = "httpx", specifier = ">=0.28,<1" },
@@ -450,7 +450,7 @@ dev = [
 [[package]]
 name = "corpora-corpus-validate"
 version = "0.0.0"
-source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fcorpus-validate&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f#92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
+source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fcorpus-validate&rev=342204c5a34ef076ba4e6fc62696c9ac5f415c01#342204c5a34ef076ba4e6fc62696c9ac5f415c01" }
 dependencies = [
     { name = "context-fabric" },
     { name = "corpora-tei-to-tf" },
@@ -474,7 +474,7 @@ wheels = [
 [[package]]
 name = "corpora-schema-types"
 version = "1.0.0"
-source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f#92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
+source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=generated%2Fpython&rev=342204c5a34ef076ba4e6fc62696c9ac5f415c01#342204c5a34ef076ba4e6fc62696c9ac5f415c01" }
 dependencies = [
     { name = "jsonschema", extra = ["format-nongpl"] },
     { name = "pydantic" },
@@ -484,7 +484,7 @@ dependencies = [
 [[package]]
 name = "corpora-tei-to-tf"
 version = "0.0.0"
-source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Ftei-to-tf&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f#92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
+source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Ftei-to-tf&rev=342204c5a34ef076ba4e6fc62696c9ac5f415c01#342204c5a34ef076ba4e6fc62696c9ac5f415c01" }
 dependencies = [
     { name = "httpx" },
     { name = "lxml" },
@@ -494,7 +494,7 @@ dependencies = [
 [[package]]
 name = "corpora-to-tei"
 version = "0.0.0"
-source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fto-tei&rev=92ab406c4e94b4d54386ab3570f9f97e7539b29f#92ab406c4e94b4d54386ab3570f9f97e7539b29f" }
+source = { git = "https://github.com/exegia/corpora-core.git?subdirectory=packages%2Fto-tei&rev=342204c5a34ef076ba4e6fc62696c9ac5f415c01#342204c5a34ef076ba4e6fc62696c9ac5f415c01" }
 dependencies = [
     { name = "corpora-tei-to-tf" },
     { name = "lxml" },

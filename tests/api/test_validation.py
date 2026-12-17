@@ -131,6 +131,31 @@ def test_core_preflight_rejects_an_archive_it_cannot_accept(
     assert again.status_code == 410
 
 
+def test_core_preflight_read_budget_fits_the_range_read_budget() -> None:
+    from corpus_validate import validator
+
+    assert validator.MAX_PREFLIGHT_READ_BYTES <= corpus_upload_validation.PREFLIGHT_READ_BUDGET
+
+
+def test_core_preflight_rejects_an_oversized_otype(
+    user_auth: dict[str, str], fake: FakeUploads
+) -> None:
+    from corpus_validate import validator
+
+    # Incompressible, so both the packed and unpacked sizes exceed Core's limit.
+    body = random.Random(1).randbytes(validator.MAX_OTYPE_BYTES + 1)
+    data = built_corpus({"corpora/otype.tf": b"@node\n\n" + body})
+    upload = fake.add(OWNER, data, filename="notes.corpus", state="uploaded")
+    with TestClient(app) as client:
+        response = validate(client, user_auth, upload["id"])
+    assert response.status_code == 200
+    verdict = response.json()
+    assert verdict["valid"] is False and verdict["checks"]["node_limit"] is False
+    assert "otype.tf exceeds" in verdict["reasons"][0]
+    assert upload["state"] == "rejected" and upload["rejection"] == "preflight_failed"
+    assert sum(end - start + 1 for start, end in fake.ranges) < len(data)
+
+
 @pytest.fixture
 def core(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     """Stand in for Core's preflight_archive(stream, size, *, name); it reads the last bytes."""
