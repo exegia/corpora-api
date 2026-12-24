@@ -179,8 +179,15 @@ Text-Fabric or Context-Fabric load, on the server or on Hugging Face; the upload
 import completes; retrying with the same operation returns that import. An archive that
 fails the preflight returns 422 and the upload is rejected.
 The API checks the live session before validation and again when admitting the
-operation. Only a corpus with completed repository creation and no content head
-can be imported. An operation already admitted before logout may finish.
+operation. Omit the parent fields only for an initial import into an empty corpus.
+After migration `20261224170000_uploaded_corpus_versions`, send both
+`expected_sequence` and `expected_parent_sha` from the version being edited
+to append a version to the same corpus. The transaction checks that head and
+metadata revision, returning 409 on conflict. A successful receipt reports
+the next sequence. Inspect uncertain operations with
+`GET /v1/corpora/{id}/imports/{operation_id}`. For a new version, use
+`POST /v1/corpora/{id}/edits/{operation_id}/reconcile` to check publication
+without sending the archive again. An operation already admitted before logout may finish.
 
 The import worker reads the stored object once, through one streaming HTTP range
 request at a time, and sends it to the Hub's LFS storage: nothing is held in memory
