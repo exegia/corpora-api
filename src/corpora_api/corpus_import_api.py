@@ -1,4 +1,4 @@
-"""Authenticated initial imports into an already provisioned private corpus."""
+"""Authenticated imports into an already provisioned private corpus."""
 
 import os
 from collections.abc import Mapping
@@ -29,6 +29,14 @@ class CorpusImportRequest(BaseModel):
     operation_id: UUID = Field(description="Reuse the same UUID for identical retries.")
     expected_revision: int = Field(strict=True, ge=1, lt=2**63 - 1)
     upload_id: UUID = Field(description="A completed upload from POST /v1/corpus-uploads.")
+    expected_sequence: int | None = Field(default=None, strict=True, gt=0, lt=2**63 - 1)
+    expected_parent_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
+
+    @model_validator(mode="after")
+    def parent_pair(self) -> "CorpusImportRequest":
+        if (self.expected_sequence is None) != (self.expected_parent_sha is None):
+            raise ValueError("Provide both the current sequence and its commit SHA")
+        return self
 
 
 class CorpusImportInfo(BaseModel):
@@ -36,7 +44,7 @@ class CorpusImportInfo(BaseModel):
     corpus_id: UUID
     operation_id: UUID
     state: Literal["admitted", "executing", "uncertain", "completed", "failed"]
-    sequence: Literal[1] | None
+    sequence: int | None = Field(strict=True, gt=0)
 
     @model_validator(mode="after")
     def consistent(self) -> "CorpusImportInfo":
@@ -63,18 +71,12 @@ def _info(value: Any, corpus: UUID, operation: UUID) -> CorpusImportInfo:
 
 def import_status(claims: Mapping[str, Any], corpus: UUID, operation: UUID) -> CorpusImportInfo:
     require_creation_config()
-    return _info(
-        CreationRPC().call(
-            "corpora_get_import",
-            {
-                **_session(claims),
-                "p_corpus": str(corpus),
-                "p_operation": str(operation),
-            },
-        ),
-        corpus,
-        operation,
-    )
+    rpc = CreationRPC()
+    identity = {**_session(claims), "p_corpus": str(corpus), "p_operation": str(operation)}
+    value = rpc.call("corpora_get_import", identity)
+    if value == {"status": "not_found"}:
+        value = rpc.call("corpora_get_version_save", identity)
+    return _info(value, corpus, operation)
 
 
 def _claim(value: dict[str, Any], expected: dict[str, Any]) -> ClaimedCorpusSave:
@@ -105,6 +107,8 @@ def import_corpus(
     operation: UUID,
     revision: int,
     upload: UUID,
+    sequence: int | None = None,
+    parent: str | None = None,
 ) -> tuple[CorpusImportInfo, int]:
     """Import a completed upload: preflight it, then stream it to the corpus's Hub repo.
 
@@ -123,14 +127,21 @@ def import_corpus(
         if row["state"] == "consumed":
             if row["consumed_operation"] != str(operation):
                 raise HTTPException(410, "Upload was used by another operation")
-            return import_status(claims, corpus, operation), 200
+            if sequence is None:
+                info = import_status(claims, corpus, operation)
+                if info.sequence != 1:
+                    raise CorpusMetadataConflict("Import parent differs")
+                return info, 200
+            # Recheck all parent, digest and revision fields on version replays.
         if row["verification"] is None:
             row, verdict = uploads.preflight_upload(client, owner, row)
             if not verdict["valid"]:
                 raise HTTPException(422, "Corpus archive failed the preflight")
         with ImportSlot() as slot:
-            info, status = _publish(claims, corpus, operation, revision, row, slot)
-        if info.state == "completed":
+            info, status = _publish(
+                claims, corpus, operation, revision, row, slot, sequence, parent
+            )
+        if info.state == "completed" and row["state"] != "consumed":
             uploads.transition(client, owner, upload, "consumed", p_operation=str(operation))
         return info, status
 
@@ -142,24 +153,29 @@ def _publish(
     revision: int,
     row: dict[str, Any],
     slot: Any,
+    sequence: int | None,
+    parent: str | None,
 ) -> tuple[CorpusImportInfo, int]:
     from corpora_api.corpus_import_worker import run_stream_import_worker
 
     session = _session(claims)
     rpc = CreationRPC()
     value = rpc.call(
-        "corpora_begin_import",
+        "corpora_begin_import" if sequence is None else "corpora_begin_uploaded_version",
         {
             **session,
             "p_corpus": str(corpus),
             "p_operation": str(operation),
             "p_revision": revision,
+            **({"p_sequence": sequence, "p_parent": parent} if sequence is not None else {}),
             "p_digest": row["declared_sha256"],
             "p_size": row["declared_bytes"],
         },
     )
     if not isinstance(value, dict) or value.get("status") != "claimed":
         info = _info(value, corpus, operation)
+        if info.sequence is not None and info.sequence != (sequence or 0) + 1:
+            raise CorpusMetadataError("Wrong sequence in import receipt")
         return info, 200 if info.state == "completed" else 202
     claim = _claim(
         value,
@@ -168,8 +184,9 @@ def _publish(
             "operation_id": str(operation),
             "actor_id": session["p_actor"],
             "session_id": session["p_session"],
-            "expected_sequence": 0,
-            "expected_parent_sha": None,
+            "expected_sequence": sequence or 0,
+            "expected_parent_sha": parent,
+            **({"hub_parent_sha": parent} if parent else {}),
             "input_sha256": row["declared_sha256"],
             "input_format": "corpus",
             "metadata_revision": revision,
@@ -183,7 +200,9 @@ def _publish(
     except Exception:
         try:
             rpc.call(
-                "corpora_mark_import_uncertain",
+                "corpora_mark_import_uncertain"
+                if sequence is None
+                else "corpora_mark_version_save_uncertain",
                 {
                     "p_operation": str(operation),
                     "p_claim": str(claim.claim_id),
@@ -193,7 +212,7 @@ def _publish(
             pass  # A lost acknowledgement leaves the original claim reserved.
         raise HTTPException(503, "Import outcome is uncertain; check import status") from None
     return CorpusImportInfo(
-        corpus_id=corpus, operation_id=operation, state="completed", sequence=1
+        corpus_id=corpus, operation_id=operation, state="completed", sequence=(sequence or 0) + 1
     ), 201
 
 
@@ -202,7 +221,7 @@ def _publish(
     response_model=CorpusImportInfo,
     responses={
         200: {"model": CorpusImportInfo, "description": "Existing completed import"},
-        201: {"model": CorpusImportInfo, "description": "Initial import completed"},
+        201: {"model": CorpusImportInfo, "description": "Import completed"},
         202: {"model": CorpusImportInfo, "description": "Existing import is not yet completed"},
         401: {"description": "Missing, invalid, or inactive user session"},
         404: {"description": "Corpus is missing or not accessible"},
@@ -220,7 +239,12 @@ async def initial_import(
     response: Response,
     _user: str = Depends(require_user),
 ) -> CorpusImportInfo:
-    """Import the initial .corpus from a completed upload.
+    """Import a .corpus from a completed upload.
+
+    For an existing corpus include expected_sequence and expected_parent_sha from
+    the version being edited. A stale head conflicts. Omit both for the first import.
+    Use GET /imports/{operation_id} to check an uncertain result and POST
+    /edits/{operation_id}/reconcile to verify a streamed version save.
 
     Upload the archive first with POST /v1/corpus-uploads (up to 200 MB). The server
     runs Core's bounded preflight, then streams the stored archive unchanged to the
@@ -236,6 +260,8 @@ async def initial_import(
         body.operation_id,
         body.expected_revision,
         body.upload_id,
+        body.expected_sequence,
+        body.expected_parent_sha,
     )
     response.headers["Cache-Control"] = "no-store"
     return result

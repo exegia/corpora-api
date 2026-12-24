@@ -2088,7 +2088,7 @@
           "sequence": {
             "anyOf": [
               {
-                "const": 1,
+                "exclusiveMinimum": 0.0,
                 "type": "integer"
               },
               {
@@ -2121,11 +2121,36 @@
       "CorpusImportRequest": {
         "additionalProperties": false,
         "properties": {
+          "expected_parent_sha": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Parent Sha"
+          },
           "expected_revision": {
             "exclusiveMaximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Expected Revision",
             "type": "integer"
+          },
+          "expected_sequence": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Sequence"
           },
           "operation_id": {
             "description": "Reuse the same UUID for identical retries.",
@@ -10521,7 +10546,7 @@
     },
     "/v1/corpora/{corpus_id}/imports": {
       "post": {
-        "description": "Import the initial .corpus from a completed upload.\n\nUpload the archive first with POST /v1/corpus-uploads (up to 200 MB). The server\nruns Core's bounded preflight, then streams the stored archive unchanged to the\ncorpus's private repository as one file; it never unpacks or loads it. Full loads\nrun on the user's machine, and the upload stays `unverified` until one is reported\nwith POST /v1/corpus-uploads/{id}/verified. Use one operation UUID for identical\nretries.",
+        "description": "Import a .corpus from a completed upload.\n\nFor an existing corpus include expected_sequence and expected_parent_sha from\nthe version being edited. A stale head conflicts. Omit both for the first import.\nUse GET /imports/{operation_id} to check an uncertain result and POST\n/edits/{operation_id}/reconcile to verify a streamed version save.\n\nUpload the archive first with POST /v1/corpus-uploads (up to 200 MB). The server\nruns Core's bounded preflight, then streams the stored archive unchanged to the\ncorpus's private repository as one file; it never unpacks or loads it. Full loads\nrun on the user's machine, and the upload stays `unverified` until one is reported\nwith POST /v1/corpus-uploads/{id}/verified. Use one operation UUID for identical\nretries.",
         "operationId": "initial_import_v1_corpora__corpus_id__imports_post",
         "parameters": [
           {
@@ -10564,7 +10589,7 @@
                 }
               }
             },
-            "description": "Initial import completed"
+            "description": "Import completed"
           },
           "202": {
             "content": {

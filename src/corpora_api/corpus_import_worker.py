@@ -381,8 +381,9 @@ def execute_stream_import(
     operation = str(claim.operation_id)
     size, sha256 = upload["size"], upload["sha256"]
     if (
-        claim.expected_sequence != 0
-        or claim.expected_parent_sha is not None
+        type(claim.expected_sequence) is not int
+        or claim.expected_sequence < 0
+        or claim.expected_parent_sha != (claim.hub_parent_sha if claim.expected_sequence else None)
         or claim.input_format != "corpus"
         or claim.repo_type != "dataset"
         or claim.repo_id != f"{organization}/corpus-{claim.corpus_id}"
@@ -400,6 +401,20 @@ def execute_stream_import(
     api = HfApi(endpoint="https://huggingface.co", token=token)
     repo = {"token": token, "repo_id": claim.repo_id, "repo_type": claim.repo_type}
     base = claim.hub_parent_sha
+    version = claim.expected_sequence > 0
+    if version:
+        previous = rpc.call(
+            "corpora_version_save_base",
+            {"p_operation": operation, "p_claim": str(claim.claim_id)},
+        )
+        if (
+            not isinstance(previous, dict)
+            or previous.get("sequence") != claim.expected_sequence
+            or previous.get("commit_sha") != base
+            or not previous.get("retained_ref")
+        ):
+            raise ValueError("Corpus version base changed")
+        stream.check_private_ref(api, **repo, ref=previous["retained_ref"], sha=base)
     stage_ref = "corpora-stage-" + operation
     stage_path = f".corpora-staging/{operation}/{claim.claim_id}.corpus"
     stream.check_private_ref(api, **repo, ref=base, sha=base)
@@ -432,7 +447,7 @@ def execute_stream_import(
     publication = uuid4()
     if (
         rpc.call(
-            "corpora_stage_import",
+            "corpora_stage_version_save" if version else "corpora_stage_import",
             {
                 "p_operation": operation,
                 "p_claim": str(claim.claim_id),
@@ -467,8 +482,8 @@ def execute_stream_import(
     )
     _finish(
         rpc,
-        "corpora_complete_import",
-        "corpora_find_import_result",
+        "corpora_complete_version_save" if version else "corpora_complete_import",
+        "corpora_find_version_save_result" if version else "corpora_find_import_result",
         {
             "p_operation": operation,
             "p_claim": str(claim.claim_id),
