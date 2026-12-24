@@ -9,6 +9,16 @@ Consult the [API documentation](https://docs.exegia.co/api) when working in this
 
 When placing new backend work, run conversion and compute-intensive validation in the local CLI sidecar. Use the API for authenticated job tracking and persistence. See the [backend project brief](https://docs.exegia.co/backend).
 
+Before shipping version uploads, verify that corpora-data migration
+`20261224170000_uploaded_corpus_versions` is applied and that only the service
+role can call `corpora_begin_uploaded_version`. After deployment, check that
+the import request in `/v1/openapi.json` lists both `expected_sequence` and
+`expected_parent_sha`. A stale parent must return HTTP 409 without publication.
+
+The release and Core image jobs use the pinned v3 GitHub App token action.
+Keep the Core token scoped to read access on that repository when updating
+the action across the release workflows.
+
 The root `Dockerfile.vercel` builds the pinned core checks, TEI/EPUB/PDF
 converters, OCR tools, and dictionaries on Vercel's container runtime. Core is
 private, and Vercel's build can neither read it nor pass a secret to a Dockerfile.
