@@ -5,7 +5,11 @@ Corpora API: FastAPI and FastMCP over the `corpora-core` JSON-lines executable, 
 bounded TEI, EPUB, and PDF conversion uploads. The API uses Vercel's container runtime;
 [corpora-docs](https://github.com/exegia/corpora-docs) publishes the API guides.
 `.corpus` archives (up to 200 MB) go to Storage through `POST /v1/corpus-uploads` signed URLs; `POST /v1/validate` and imports take an `upload_id` with verified user JWT auth and run only Core's bounded preflight (`corpus_validate.preflight_archive`, with the upload's filename as `name`, so a `.zip` is checked as raw Text-Fabric). An import then streams the stored archive unchanged from Storage to the corpus's private Hub repo as one LFS file (`corpus_hub_stream.py`), never unpacking or loading it; the upload stays `unverified` until the client reports a full load.
-It invokes `CORPORA_VALIDATE_BIN`; client paths and legacy job IDs are not valid
+For a replacement archive, send both `expected_sequence` and `expected_parent_sha`
+with the metadata revision. The version import uses the service-only uploaded
+version RPC. Verify an uncertain upload through LFS metadata and the commit parent.
+Keep the 3 MB limit for inline edits.
+The local validator invokes `CORPORA_VALIDATE_BIN`; client paths and legacy job IDs are not valid
 hosted targets.
 
 Place new conversion and CPU- or GPU-intensive validation in the local CLI sidecar. Keep authenticated job status, progress, and validation-result endpoints in the API.
