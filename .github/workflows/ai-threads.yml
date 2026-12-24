@@ -27,7 +27,7 @@ jobs:
           revision=$(cat .corpora-db-revision)
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
         id: db-token
         with:
           app-id: ${{ secrets.AUTOMATION_APP_ID }}

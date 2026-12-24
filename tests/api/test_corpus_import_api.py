@@ -38,7 +38,7 @@ def configured(monkeypatch, tmp_path):
 
     def rpc(self, name, params):
         calls.append(name)
-        if name == "corpora_begin_import":
+        if name in ("corpora_begin_import", "corpora_begin_uploaded_version"):
             admissions.append(params)
             return {
                 "status": "claimed",
@@ -47,8 +47,8 @@ def configured(monkeypatch, tmp_path):
                 "claim_id": str(uuid4()),
                 "actor_id": claims["sub"],
                 "session_id": claims["session_id"],
-                "expected_sequence": 0,
-                "expected_parent_sha": None,
+                "expected_sequence": params.get("p_sequence", 0),
+                "expected_parent_sha": params.get("p_parent"),
                 "hub_parent_sha": "a" * 40,
                 "input_sha256": params["p_digest"],
                 "input_format": "corpus",
@@ -412,3 +412,48 @@ def test_resume_is_explicit_and_uses_same_staged_operation(configured, monkeypat
     assert response.status_code == 200 and response.json()["state"] == "completed"
     assert calls == ["corpora_get_import_reconciliation", "corpora_get_import"]
     assert resumed[0]["operation_id"] == str(configured.operation) and not configured.dispatches
+
+
+def test_upload_version_is_fenced_by_both_head_fields(configured):
+    f = configured
+    row = f.store.add(f.owner, f.data, filename="review.corpus", state="uploaded")
+    body = dict(
+        operation_id=str(f.operation), expected_revision=1, upload_id=row["id"], expected_sequence=4
+    )
+    with TestClient(app_module.app) as api:
+        assert api.post(f.path, headers=f.headers, json=body).status_code == 422
+        assert not f.dispatches
+        body["expected_parent_sha"] = "a" * 40
+        response = api.post(f.path, headers=f.headers, json=body)
+    assert response.status_code == 201
+    assert response.json()["sequence"] == 5
+    assert f.calls == ["corpora_begin_uploaded_version"]
+    assert f.admissions[0]["p_parent"] == "a" * 40
+    assert f.dispatches[0][0].expected_sequence == 4
+    assert row["state"] == "consumed"
+
+
+def test_stale_version_never_starts_a_worker(configured, monkeypatch):
+    f = configured
+    row = f.store.add(f.owner, f.data, filename="review.corpus", state="uploaded")
+
+    def conflict(self, name, params):
+        assert name == "corpora_begin_uploaded_version"
+        return {"status": "conflict"}
+
+    monkeypatch.setattr(imports.CreationRPC, "call", conflict)
+    with TestClient(app_module.app) as api:
+        response = api.post(
+            f.path,
+            headers=f.headers,
+            json=dict(
+                operation_id=str(f.operation),
+                expected_revision=1,
+                upload_id=row["id"],
+                expected_sequence=4,
+                expected_parent_sha="a" * 40,
+            ),
+        )
+    assert response.status_code == 409
+    assert not f.dispatches
+    assert row["state"] == "uploaded"

@@ -35,7 +35,7 @@ from corpora_api.validation import ValidationBridge
 class SaveReconciliationTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["ready"]
-    mode: Literal["save", "import"] = "save"
+    mode: Literal["save", "import", "upload"] = "save"
     corpus_id: UUID
     operation_id: UUID
     claim_id: UUID
@@ -59,7 +59,7 @@ class SaveReconciliationTarget(BaseModel):
             or self.stage_sha == self.expected_parent_sha
             or self.stage_path != f".corpora-staging/{self.operation_id}/{self.claim_id}.corpus"
             or (self.mode == "import") != (self.expected_sequence == 0)
-            # Only initial imports stream; a version save still travels inline.
+            # Legacy server-side edits still travel inline.
             or (self.mode == "save" and self.archive_size > 3_000_000)
         ):
             raise ValueError("Invalid save reconciliation target")
@@ -93,8 +93,8 @@ def _import_repo(target: SaveReconciliationTarget) -> tuple[HfApi, dict[str, str
 
 def reconcile_initial_import(target: SaveReconciliationTarget) -> None:
     """Verify a streamed import through its LFS pointers and parent, then complete it."""
-    if target.mode != "import" or target.expected_sequence != 0:
-        raise ValueError("Only initial imports are streamed")
+    if target.mode not in ("import", "upload"):
+        raise ValueError("Expected a streamed archive")
     api, repo = _import_repo(target)
     sha = stream.verify_import_candidate(
         api,
@@ -114,7 +114,7 @@ def execute_save_reconciliation(target: SaveReconciliationTarget, deadline: floa
 
     Never create a ref or commit, reclaim a claim, or infer failure from a missing ref.
     """
-    if target.mode == "import":
+    if target.mode in ("import", "upload"):
         reconcile_initial_import(target)
         return
     token = os.environ["HF_CORPUS_PROVISION_TOKEN"]

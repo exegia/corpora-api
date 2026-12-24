@@ -338,7 +338,7 @@ def test_lost_completion_ack_only_observes_exact_result(imported, monkeypatch, c
 @pytest.mark.parametrize(
     "change",
     [
-        {"expected_sequence": 1, "expected_parent_sha": BASE},
+        {"expected_sequence": 1, "expected_parent_sha": "d" * 40},
         {"input_sha256": "0" * 64},
         {"repo_id": "elsewhere/corpus-x"},
         {"upload": {"object_path": "someone-else/x.corpus"}},
@@ -382,3 +382,25 @@ def test_stream_worker_sends_only_the_upload_reference(monkeypatch, imported):
     assert request["mode"] == "stream_import"
     assert request["upload"] == imported.upload
     assert len(sent[0]) < 4096
+
+
+def test_stream_upload_publishes_on_the_claimed_parent(imported, monkeypatch):
+    from dataclasses import replace
+
+    claim = replace(imported.claim, expected_sequence=2, expected_parent_sha=BASE)
+    imported.hub.refs["previous"] = BASE
+
+    def rpc(self, name, params):
+        imported.rpcs.append((name, params))
+        if name == "corpora_version_save_base":
+            return {"sequence": 2, "commit_sha": BASE, "retained_ref": "previous"}
+        return True
+
+    monkeypatch.setattr(worker.CreationRPC, "call", rpc)
+    worker.execute_stream_import(claim, imported.upload, time.monotonic() + 30)
+    assert [name for name, _ in imported.rpcs] == [
+        "corpora_version_save_base",
+        "corpora_stage_version_save",
+        "corpora_complete_version_save",
+    ]
+    assert imported.hub.commits[imported.hub.refs[imported.op_ref]]["parent"] == BASE
