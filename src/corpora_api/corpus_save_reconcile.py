@@ -1,41 +1,27 @@
-"""Read-only Hub verification before finalizing an uncertain version save or import.
+"""Read-only Hub verification before finalizing an uncertain streamed import or version upload.
 
-A version save is verified against its unpacked file layout. An initial import is
-one LFS file (`corpus_hub_stream`), so it is verified through the Hub's pointers and
-commit parent without downloading or unpacking the archive.
+Both initial imports and uploaded versions store one LFS file (`corpus_hub_stream`),
+so they are verified through the Hub's pointers and commit parent without downloading
+or unpacking the archive.
 """
 
 from __future__ import annotations
 
 import os
-import re
-import tempfile
-from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-import httpx
 from huggingface_hub import HfApi
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from corpora_api import corpus_hub_stream as stream
-from corpora_api.corpus_archive_prepare import prepare_corpus_archive
 from corpora_api.corpus_creation import CreationRPC
-from corpora_api.corpus_git_acquire import download_commit_pack
-from corpora_api.corpus_git_pack import decode_git_pack
-from corpora_api.corpus_hub_publish import (
-    CorpusHubPublisher,
-    publication_files,
-    verify_downloaded_candidate,
-)
-from corpora_api.corpus_hub_stage import CorpusHubStager
-from corpora_api.validation import ValidationBridge
 
 
 class SaveReconciliationTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["ready"]
-    mode: Literal["save", "import", "upload"] = "save"
+    mode: Literal["import", "upload"]
     corpus_id: UUID
     operation_id: UUID
     claim_id: UUID
@@ -59,8 +45,6 @@ class SaveReconciliationTarget(BaseModel):
             or self.stage_sha == self.expected_parent_sha
             or self.stage_path != f".corpora-staging/{self.operation_id}/{self.claim_id}.corpus"
             or (self.mode == "import") != (self.expected_sequence == 0)
-            # Legacy server-side edits still travel inline.
-            or (self.mode == "save" and self.archive_size > 3_000_000)
         ):
             raise ValueError("Invalid save reconciliation target")
         return self
@@ -92,7 +76,7 @@ def _import_repo(target: SaveReconciliationTarget) -> tuple[HfApi, dict[str, str
 
 
 def reconcile_initial_import(target: SaveReconciliationTarget) -> None:
-    """Verify a streamed import through its LFS pointers and parent, then complete it."""
+    """Verify a streamed import or version upload through its LFS pointers and parent."""
     if target.mode not in ("import", "upload"):
         raise ValueError("Expected a streamed archive")
     api, repo = _import_repo(target)
@@ -110,72 +94,12 @@ def reconcile_initial_import(target: SaveReconciliationTarget) -> None:
 
 
 def execute_save_reconciliation(target: SaveReconciliationTarget, deadline: float) -> None:
-    """Verify the exact private staged bytes, retained ref, full tree and Git parent.
+    """Verify the exact private staged LFS pointer, retained ref and Git parent.
 
     Never create a ref or commit, reclaim a claim, or infer failure from a missing ref.
     """
-    if target.mode in ("import", "upload"):
-        reconcile_initial_import(target)
-        return
-    token = os.environ["HF_CORPUS_PROVISION_TOKEN"]
-    api = HfApi(endpoint="https://huggingface.co", token=token)
-    with httpx.Client(timeout=15, trust_env=False) as client:
-        reader = CorpusHubStager(api, client, token)
-        publisher = CorpusHubPublisher(api, client, token)
-        stage_ref = "corpora-stage-" + str(target.operation_id)
-        publisher._check_private_ref(target.repo_id, target.repo_type, stage_ref, target.stage_sha)
-        archive = reader._read_verified_bytes(
-            target.repo_id,
-            target.repo_type,
-            target.stage_sha,
-            target.stage_path,
-            target.archive_size,
-            target.input_sha256,
-        )
-        publisher._check_private_ref(target.repo_id, target.repo_type, stage_ref, target.stage_sha)
-        prepared = prepare_corpus_archive(
-            "staged.corpus",
-            archive,
-            target.input_sha256,
-            ValidationBridge(),
-            expected_format="corpus",
-        )
-        files = publication_files(prepared)
-        ref = "corpora-op-" + str(target.operation_id)
-        info = api.repo_info(target.repo_id, repo_type=target.repo_type, revision=ref, token=token)
-        sha = info.sha
-        if (
-            info.id != target.repo_id
-            or info.private is not True
-            or not isinstance(sha, str)
-            or not re.fullmatch(r"[0-9a-f]{40}", sha)
-            or sha in (target.expected_parent_sha, target.stage_sha)
-        ):
-            raise ValueError("Save candidate is unavailable")
-        publisher._check_private_ref(target.repo_id, target.repo_type, ref, sha)
-        with tempfile.TemporaryDirectory(prefix="corpora-reconcile-") as directory:
-            pack = Path(directory) / "candidate.pack"
-            download_commit_pack(
-                target.repo_id,
-                target.repo_type,
-                "refs/heads/" + ref,
-                sha,
-                token,
-                pack,
-                deadline=deadline,
-            )
-            objects = decode_git_pack(pack)
-        verify_downloaded_candidate(
-            objects,
-            sha,
-            target.expected_parent_sha,
-            files,
-            lambda path, size, digest: reader._read_verified_bytes(
-                target.repo_id, target.repo_type, sha, path, size, digest
-            ),
-        )
-        publisher._check_private_ref(target.repo_id, target.repo_type, ref, sha)
-    _finish(target, sha)
+    del deadline
+    reconcile_initial_import(target)
 
 
 def resume_initial_import(target: SaveReconciliationTarget, deadline: float) -> None:
@@ -183,6 +107,7 @@ def resume_initial_import(target: SaveReconciliationTarget, deadline: float) -> 
 
     The retry copies the already staged LFS object; no archive bytes move.
     """
+    del deadline
     if target.mode != "import" or target.expected_sequence != 0:
         raise ValueError("Only initial imports can be resumed")
     api, repo = _import_repo(target)

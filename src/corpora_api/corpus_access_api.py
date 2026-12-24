@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from corpora_api.auth import require_user
 from corpora_api.corpus_creation import CreationRPC, _session, require_creation_config
+from corpora_api.corpus_hub_stream import MAX_STREAMED_BYTES
 from corpora_api.corpus_metadata import (
     CorpusMetadata,
     CorpusMetadataConflict,
@@ -60,7 +61,7 @@ class CorpusReadHead(BaseModel):
     commit_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
     sequence: int = Field(strict=True, gt=0)
     retained_ref: str = Field(pattern=r"^corpora-op-[0-9a-f-]{36}$")
-    archive_size: int = Field(strict=True, gt=0, le=3_000_000)
+    archive_size: int = Field(strict=True, gt=0, le=MAX_STREAMED_BYTES)
     archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 

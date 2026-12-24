@@ -1,13 +1,7 @@
-"""Killable worker for one previously admitted corpus import or version save.
-
-An initial import streams the stored upload from Supabase Storage to the corpus's
-private Hub repository as one LFS file (`corpus_hub_stream`); a version save still
-receives its small archive inline.
-"""
+"""Killable worker for streamed corpus imports, version uploads and recovery."""
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import selectors
@@ -24,20 +18,15 @@ from fastapi import HTTPException
 from huggingface_hub import HfApi, set_client_factory
 
 from corpora_api import corpus_hub_stream as stream
-from corpora_api.corpus_archive_prepare import prepare_corpus_archive
 from corpora_api.corpus_creation import CreationRPC
-from corpora_api.corpus_hub_publish import SOURCE_PATH, CorpusHubPublisher
-from corpora_api.corpus_hub_stage import CorpusHubStager
 from corpora_api.corpus_metadata import CorpusMetadataStore
-from corpora_api.corpus_publication_claim import CorpusPublicationClaim
 from corpora_api.corpus_save_claim import ClaimedCorpusSave
 from corpora_api.timed_corpus_hub_provision import _ENV_NAMES, _stop_and_reap
-from corpora_api.validation import ValidationBridge
 
 MAX_IMPORT_SECONDS = 120.0
 # A 200 MB upload streams Storage -> Hub once; this stays under the function's maxDuration.
 MAX_STREAM_IMPORT_SECONDS = 240.0
-MAX_REQUEST_BYTES = 4_100_000
+MAX_REQUEST_BYTES = 65_536
 MAX_RESULT_BYTES = 8192
 _SLOTS = threading.BoundedSemaphore(2)
 
@@ -176,24 +165,6 @@ def _config() -> dict[str, str]:
     }
 
 
-def run_version_save_worker(
-    claim: ClaimedCorpusSave, filename: str, archive: bytes, *, slot: ImportSlot
-) -> None:
-    """Publish a version save whose small archive travels inline."""
-    deadline = time.monotonic() + MAX_IMPORT_SECONDS
-    payload = json.dumps(
-        {
-            "claim": asdict(claim),
-            "filename": filename,
-            "archive": base64.b64encode(archive).decode("ascii"),
-            "deadline": deadline,
-            "config": _config(),
-        },
-        default=str,
-    ).encode()
-    _run_dispatched(payload, deadline, slot)
-
-
 def run_stream_import_worker(
     claim: ClaimedCorpusSave, upload: dict[str, Any], *, slot: ImportSlot
 ) -> None:
@@ -269,90 +240,6 @@ def _finish(rpc: CreationRPC, complete: str, find: str, params: dict[str, str]) 
         # No network upload or publication claim is repeated.
         if rpc.call(find, params) is not True:
             raise
-
-
-def execute_version_save(
-    claim: ClaimedCorpusSave, filename: str, archive: bytes, deadline: float
-) -> None:
-    """Trusted worker path: staging readback, durable claim, verified publication, completion."""
-    if claim.expected_sequence < 1 or claim.expected_parent_sha is None:
-        raise ValueError("Invalid corpus version parent")
-    if claim.expected_parent_sha != claim.hub_parent_sha:
-        raise ValueError("Corpus version parent does not match Hub base")
-    validator = ValidationBridge()
-    rpc = CreationRPC()
-    token = os.environ["HF_CORPUS_PROVISION_TOKEN"]
-    api = HfApi(endpoint="https://huggingface.co", token=token)
-    with httpx.Client(timeout=15, trust_env=False) as client:
-        stager = CorpusHubStager(api, client, token)
-        publisher = CorpusHubPublisher(api, client, token)
-        base = rpc.call(
-            "corpora_version_save_base",
-            {"p_operation": str(claim.operation_id), "p_claim": str(claim.claim_id)},
-        )
-        if (
-            not isinstance(base, dict)
-            or base.get("sequence") != claim.expected_sequence
-            or base.get("commit_sha") != claim.expected_parent_sha
-            or not isinstance(base.get("retained_ref"), str)
-        ):
-            raise ValueError("Corpus version base changed")
-        publisher._check_private_ref(
-            claim.repo_id, claim.repo_type, base["retained_ref"], claim.hub_parent_sha
-        )
-        previous_bytes = stager._read_verified_bytes(
-            claim.repo_id,
-            claim.repo_type,
-            claim.hub_parent_sha,
-            SOURCE_PATH,
-            base["archive_size"],
-            base["archive_sha256"],
-        )
-        publisher._check_private_ref(
-            claim.repo_id, claim.repo_type, base["retained_ref"], claim.hub_parent_sha
-        )
-        previous = prepare_corpus_archive(
-            "base.corpus",
-            previous_bytes,
-            base["archive_sha256"],
-            validator,
-            expected_format="corpus",
-        )
-        staged = stager.stage(claim, filename, archive, validator)
-        publication = uuid4()
-        if (
-            rpc.call(
-                "corpora_stage_version_save",
-                {
-                    "p_operation": str(claim.operation_id),
-                    "p_claim": str(claim.claim_id),
-                    "p_stage_sha": staged.stage_sha,
-                    "p_publication": str(publication),
-                },
-            )
-            is not True
-        ):
-            raise ValueError("Version save publication was not claimed")
-        prepared = prepare_corpus_archive(
-            filename, archive, claim.input_sha256, validator, expected_format="corpus"
-        )
-        candidate = publisher.publish(
-            CorpusPublicationClaim(staged, publication),
-            prepared,
-            deadline=deadline,
-            previous=previous,
-        )
-    _finish(
-        rpc,
-        "corpora_complete_version_save",
-        "corpora_find_version_save_result",
-        {
-            "p_operation": str(claim.operation_id),
-            "p_claim": str(claim.claim_id),
-            "p_publication": str(publication),
-            "p_sha": candidate.commit_sha,
-        },
-    )
 
 
 def storage_client() -> httpx.Client:
@@ -533,10 +420,7 @@ def _main() -> None:
             if request.get("mode") == "stream_import":
                 execute_stream_import(claim, request["upload"], request["deadline"])
             else:
-                archive = base64.b64decode(request["archive"], validate=True)
-                if not 0 < len(archive) <= 3_000_000:
-                    raise ValueError("Invalid archive")
-                execute_version_save(claim, request["filename"], archive, request["deadline"])
+                raise ValueError("Unsupported worker mode")
         result = {"completed": True}
     except Exception:
         result = {"completed": False}

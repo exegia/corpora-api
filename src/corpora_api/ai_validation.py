@@ -22,7 +22,7 @@ from corpora_api.corpus_process import (
 )
 from corpora_api.models import AINodeScope
 from corpora_api.storage import StorageError, StoredCorpusNotFound
-from corpora_api.storage_detail import download_stored_archive
+from corpora_api.storage_detail import MAX_STORED_ARCHIVE_BYTES, download_stored_archive
 
 _ARCHIVE_ID = re.compile(r"^[\w][\w .-]*$", re.UNICODE)
 
@@ -90,6 +90,11 @@ async def validate_hub_scope(claims: Any, request: AINodeScope) -> dict[str, Any
         raise HTTPException(422, "A full corpus_revision is required")
     access = await run_in_threadpool(ready_hub_access, claims, request.corpus)
     head = access.head
+    if head.archive_size > MAX_STORED_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Corpus archive exceeds {MAX_STORED_ARCHIVE_BYTES} bytes",
+        )
     if request.corpus_revision != head.commit_sha:
         return JSONResponse(
             status_code=409,

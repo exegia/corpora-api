@@ -19,8 +19,56 @@ from huggingface_hub.errors import (
     RepositoryNotFoundError,
 )
 
+MAX_RANGE_BYTES = 2 * 1024 * 1024
 HUB_ACCESS_ERROR = "HF_TOKEN cannot access the configured Hub storage"
 logger = logging.getLogger(__name__)
+
+
+def _read_exact_range(
+    response: httpx.Response, start: int, end: int, expected_size: int | None
+) -> bytes:
+    """Validate a strict 206 byte range response without buffering oversized bodies."""
+    expected_len = end - start + 1
+    if response.status_code != 206:
+        raise StorageError("Corpus storage does not support ranged reads")
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        raise StorageError("Corpus storage returned unsupported content encoding")
+    content_range = response.headers.get("content-range", "")
+    prefix = f"bytes {start}-{end}/"
+    if not content_range.startswith(prefix):
+        raise StorageError("Corpus storage returned an invalid Content-Range header")
+    total_text = content_range[len(prefix) :]
+    if expected_size is not None:
+        if total_text != str(expected_size):
+            raise StorageError("Corpus storage object size changed")
+    elif not total_text.isdecimal():
+        raise StorageError("Corpus storage returned an invalid Content-Range header")
+    chunks: list[bytes] = []
+    received = 0
+    try:
+        for chunk in response.iter_raw(chunk_size=65_536):
+            received += len(chunk)
+            if received > expected_len:
+                raise StorageError("Corpus storage returned more bytes than requested")
+            chunks.append(chunk)
+    except httpx.RequestError as error:
+        raise StorageError("Corpus storage request failed") from error
+    if received != expected_len:
+        raise StorageError("Corpus storage returned an incomplete byte range")
+    return b"".join(chunks)
+
+
+def _validate_range_bounds(start: int, end: int) -> None:
+    if (
+        isinstance(start, bool)
+        or isinstance(end, bool)
+        or not isinstance(start, int)
+        or not isinstance(end, int)
+        or start < 0
+        or end < start
+        or end - start + 1 > MAX_RANGE_BYTES
+    ):
+        raise StorageError("Invalid corpus byte range")
 
 
 class StorageError(Exception):
@@ -182,6 +230,41 @@ class SupabaseCorpusStorage:
             raise StorageError("Could not download corpus archive")
         return response, name
 
+    def read_range(
+        self,
+        user_id: str,
+        filename: str,
+        start: int,
+        end: int,
+        expected_size: int | None = None,
+    ) -> bytes:
+        """Read one exact byte range beneath the verified user's bucket prefix."""
+        _validate_range_bounds(start, end)
+        url, key, bucket = self._config()
+        owner = self._owner(user_id)
+        name = archive_name(filename)
+        try:
+            response = self.client.send(
+                self.client.build_request(
+                    "GET",
+                    self._object_url(url, bucket, owner, name),
+                    headers={
+                        **self._headers(key),
+                        "Range": f"bytes={start}-{end}",
+                        "Accept-Encoding": "identity",
+                    },
+                ),
+                stream=True,
+            )
+        except httpx.RequestError as error:
+            raise StorageError("Corpus storage request failed") from error
+        try:
+            if response.status_code in (400, 404):
+                raise StoredCorpusNotFound(f"No corpus named {name!r}")
+            return _read_exact_range(response, start, end, expected_size)
+        finally:
+            response.close()
+
     def upload(self, user_id: str, filename: str, content: bytes) -> StoredCorpus:
         """Add an archive beneath the verified user's prefix without overwriting."""
         name = archive_name(filename)
@@ -342,6 +425,40 @@ class HubCorpusStorage:
             raise StorageError("Could not download corpus archive")
         return response, name
 
+    def read_range(
+        self,
+        _user_id: str,
+        filename: str,
+        start: int,
+        end: int,
+        expected_size: int | None = None,
+    ) -> bytes:
+        """Read one exact byte range from the configured Hub archive."""
+        _validate_range_bounds(start, end)
+        repo_id, repo_type, token = self._config()
+        name = archive_name(filename)
+        headers = {"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            response = self.client.send(
+                self.client.build_request(
+                    "GET", self._url(repo_id, repo_type, name), headers=headers
+                ),
+                stream=True,
+                follow_redirects=True,
+            )
+        except httpx.RequestError as error:
+            raise StorageError("Hub storage request failed") from error
+        try:
+            if response.status_code == 404:
+                raise StoredCorpusNotFound(f"No corpus named {name!r}")
+            if response.status_code in (401, 403):
+                raise StorageNotConfigured(HUB_ACCESS_ERROR)
+            return _read_exact_range(response, start, end, expected_size)
+        finally:
+            response.close()
+
     def _ensure_repo(self, repo_id: str, repo_type: str) -> None:
         try:
             if repo_type == "bucket":
@@ -484,6 +601,16 @@ class CorpusStorage:
 
     def open_download(self, user_id: str, filename: str) -> tuple[httpx.Response, str]:
         return self._backend().open_download(user_id, filename)
+
+    def read_range(
+        self,
+        user_id: str,
+        filename: str,
+        start: int,
+        end: int,
+        expected_size: int | None = None,
+    ) -> bytes:
+        return self._backend().read_range(user_id, filename, start, end, expected_size)
 
     def upload(self, user_id: str, filename: str, content: bytes) -> StoredCorpus:
         return self._backend().upload(user_id, filename, content)

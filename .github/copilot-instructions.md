@@ -8,7 +8,10 @@ bounded TEI, EPUB, and PDF conversion uploads. The API uses Vercel's container r
 For a replacement archive, send both `expected_sequence` and `expected_parent_sha`
 with the metadata revision. The version import uses the service-only uploaded
 version RPC. Verify an uncertain upload through LFS metadata and the commit parent.
-Keep the 3 MB limit for inline edits.
+Server-side archive edits, version restores, inline version saves, `POST /v1/storage`,
+and `POST /v1/checks/text-fabric` are retired; `storage_detail` reads `manifest.yml`
+and `history.yml` through bounded HTTP range reads. Working-draft AI suggestions
+(`suggestion_archive.py`) remain a bounded 3 MB path pending a CLI-migration decision.
 The local validator invokes `CORPORA_VALIDATE_BIN`; client paths and legacy job IDs are not valid
 hosted targets.
 

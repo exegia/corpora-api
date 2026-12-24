@@ -526,8 +526,30 @@ def test_creation_sessions_retries_and_privileges(monkeypatch, tmp_path):
                     == "repository_created"
                 )
                 assert len(calls) == 2
-                archive = _exercise_real_edit_route(
-                    api, corpus, admin, foreign, monkeypatch, archive, db
+                assert (
+                    api.patch(
+                        f"/v1/corpora/{corpus}/manifest",
+                        headers=headers(admin),
+                        json={
+                            "operation_id": str(uuid4()),
+                            "expected_sequence": 1,
+                            "expected_commit": "c" * 40,
+                            "changes": {"description": "retired"},
+                        },
+                    ).status_code
+                    == 405
+                )
+                assert (
+                    api.post(
+                        f"/v1/corpora/{corpus}/versions/1/restore",
+                        headers=headers(admin),
+                        json={
+                            "operation_id": str(uuid4()),
+                            "expected_sequence": 1,
+                            "expected_commit": "c" * 40,
+                        },
+                    ).status_code
+                    == 404
                 )
                 _exercise_access_lifecycle(
                     api,
@@ -539,8 +561,8 @@ def test_creation_sessions_retries_and_privileges(monkeypatch, tmp_path):
                     db,
                     monkeypatch,
                     archive,
-                    head_sha="9" * 40,
-                    version_count=5,
+                    head_sha="c" * 40,
+                    version_count=1,
                 )
                 assert api.get(history_path, headers=headers(admin)).status_code == 404
         finally:
@@ -1001,218 +1023,6 @@ def _exercise_import_rpc(api, session, owner, foreign, db, archive, monkeypatch)
                 ("public.corpora_corpus_" + table, privilege),
             ).fetchone()[0]
     return operation
-
-
-def _exercise_real_edit_route(api, corpus, admin, foreign, monkeypatch, archive, db):
-    """Actual Auth, SQL and core edit; only remote Hub publication is simulated."""
-    from corpus_validate import read_archive
-
-    from corpora_api import corpus_edit_api as edit_api
-
-    uploads = []
-
-    async def transfer(_row, sha, path, *, max_bytes, timeout, sink):
-        assert sha in ("c" * 40, "f" * 40, "5" * 40) and path == ".corpora/source.corpus"
-        selected = uploads[2] if sha == "5" * 40 else archive
-        assert max_bytes == len(selected)
-        await sink(selected)
-
-    def publish(claim, _filename, data, *, slot):
-        uploads.append(data)
-        publication = str(uuid4())
-        rpc = creation.CreationRPC()
-        params = {
-            "p_operation": str(claim.operation_id),
-            "p_claim": str(claim.claim_id),
-            "p_publication": publication,
-        }
-        stage_sha, final_sha = [
-            ("d" * 40, "e" * 40),
-            ("6" * 40, "f" * 40),
-            ("7" * 40, "5" * 40),
-            ("8" * 40, "9" * 40),
-        ][len(uploads) - 1]
-        assert rpc.call("corpora_stage_version_save", {**params, "p_stage_sha": stage_sha}) is True
-        if len(uploads) == 3:
-            raise TimeoutError("Simulated ambiguous Hub response")
-        assert rpc.call("corpora_complete_version_save", {**params, "p_sha": final_sha}) is True
-
-    def reconcile_verified(target, *, slot):
-        params = {
-            "p_operation": target["operation_id"],
-            "p_claim": target["claim_id"],
-            "p_publication": target["publication_claim"],
-            "p_sha": "5" * 40,
-        }
-        rpc = creation.CreationRPC()
-        assert (
-            rpc.call(
-                "corpora_finish_save_reconciliation",
-                {
-                    **params,
-                    "p_claim": str(uuid4()),
-                },
-            )
-            is False
-        )
-        assert (
-            rpc.call(
-                "corpora_finish_save_reconciliation",
-                {
-                    **params,
-                    "p_publication": str(uuid4()),
-                },
-            )
-            is False
-        )
-        assert rpc.call("corpora_finish_save_reconciliation", params) is True
-        assert rpc.call("corpora_finish_save_reconciliation", params) is True
-
-    body = {
-        "operation_id": str(uuid4()),
-        "expected_sequence": 1,
-        "expected_commit": "c" * 40,
-        "changes": {"description": "Edited through the API"},
-    }
-    path = f"/v1/corpora/{corpus}/manifest"
-    with monkeypatch.context() as patch:
-        patch.setattr(edit_api.hub_reader, "transfer_authorized", transfer)
-
-        def lose_before_staging(*args, **kwargs):
-            raise TimeoutError("Simulated timeout before the staging receipt")
-
-        patch.setattr(edit_api, "run_version_save_worker", lose_before_staging)
-        lost_id = str(uuid4())
-        lost = api.patch(
-            path,
-            headers={"Authorization": "Bearer " + admin[1]},
-            json={**body, "operation_id": lost_id},
-        )
-        assert lost.status_code == 503
-        lost_claim = db.execute(
-            "SELECT worker_claim FROM public.corpora_corpus_write_ops WHERE id=%s", (lost_id,)
-        ).fetchone()[0]
-        reconcile_path = f"/v1/corpora/{corpus}/edits/{lost_id}/reconcile"
-        assert (
-            api.post(reconcile_path, headers={"Authorization": "Bearer " + foreign[1]}).status_code
-            == 404
-        )
-        recovered = api.post(reconcile_path, headers={"Authorization": "Bearer " + admin[1]})
-        assert recovered.status_code == 200 and recovered.json()["state"] == "failed"
-        assert (
-            api.post(reconcile_path, headers={"Authorization": "Bearer " + admin[1]}).json()
-            == recovered.json()
-        )
-        assert (
-            creation.CreationRPC().call(
-                "corpora_stage_version_save",
-                {
-                    "p_operation": lost_id,
-                    "p_claim": str(lost_claim),
-                    "p_stage_sha": "b" * 40,
-                    "p_publication": str(uuid4()),
-                },
-            )
-            is False
-        )
-
-        patch.setattr(edit_api, "run_version_save_worker", publish)
-        assert (
-            api.patch(
-                path, headers={"Authorization": "Bearer " + foreign[1]}, json=body
-            ).status_code
-            == 404
-        )
-        saved = api.patch(path, headers={"Authorization": "Bearer " + admin[1]}, json=body)
-        assert saved.status_code == 201, saved.text
-        assert saved.json()["sequence"] == 2
-        retried = api.patch(path, headers={"Authorization": "Bearer " + admin[1]}, json=body)
-        assert retried.status_code == 200 and retried.json() == saved.json()
-        assert (
-            api.patch(
-                path,
-                headers={"Authorization": "Bearer " + admin[1]},
-                json={**body, "changes": {"description": "different"}},
-            ).status_code
-            == 409
-        )
-        restore_id = str(uuid4())
-        restore_body = {
-            "operation_id": restore_id,
-            "expected_sequence": 2,
-            "expected_commit": "e" * 40,
-        }
-        restored = api.post(
-            f"/v1/corpora/{corpus}/versions/1/restore",
-            headers={"Authorization": "Bearer " + admin[1]},
-            json=restore_body,
-        )
-        assert restored.status_code == 201, restored.text
-        assert restored.json()["sequence"] == 3
-        assert (
-            api.post(
-                f"/v1/corpora/{corpus}/versions/1/restore",
-                headers={"Authorization": "Bearer " + admin[1]},
-                json=restore_body,
-            ).status_code
-            == 200
-        )
-        assert db.execute(
-            "SELECT restore_sequence FROM public.corpora_corpus_version_intents "
-            "WHERE operation_id=%s",
-            (restore_id,),
-        ).fetchone() == (1,)
-        uncertain_id = str(uuid4())
-        uncertain_body = {
-            "operation_id": uncertain_id,
-            "expected_sequence": 3,
-            "expected_commit": "f" * 40,
-            "changes": {"description": "Recovered"},
-        }
-        uncertain = api.patch(
-            path, headers={"Authorization": "Bearer " + admin[1]}, json=uncertain_body
-        )
-        assert uncertain.status_code == 503
-        reconcile_path = f"/v1/corpora/{corpus}/edits/{uncertain_id}/reconcile"
-        assert (
-            api.post(reconcile_path, headers={"Authorization": "Bearer " + foreign[1]}).status_code
-            == 404
-        )
-        from corpora_api import corpus_import_worker
-
-        patch.setattr(corpus_import_worker, "run_reconciliation_worker", reconcile_verified)
-        recovered = api.post(reconcile_path, headers={"Authorization": "Bearer " + admin[1]})
-        assert recovered.status_code == 200, recovered.text
-        assert recovered.json()["state"] == "completed" and recovered.json()["sequence"] == 4
-        assert (
-            api.post(reconcile_path, headers={"Authorization": "Bearer " + admin[1]}).json()
-            == recovered.json()
-        )
-        text_body = {
-            "operation_id": str(uuid4()),
-            "expected_sequence": 4,
-            "expected_commit": "5" * 40,
-            "text_feature": "text",
-            "text": "We read ",
-        }
-        text_path = f"/v1/corpora/{corpus}/nodes/7"
-        text_saved = api.patch(
-            text_path, headers={"Authorization": "Bearer " + admin[1]}, json=text_body
-        )
-        assert text_saved.status_code == 201, text_saved.text
-        assert text_saved.json()["sequence"] == 5
-        assert (
-            api.patch(
-                text_path, headers={"Authorization": "Bearer " + admin[1]}, json=text_body
-            ).status_code
-            == 200
-        )
-    assert len(uploads) == 4
-    assert read_archive(uploads[0], "manifest")["description"] == "Edited through the API"
-    assert uploads[1] == archive
-    assert read_archive(uploads[2], "manifest")["description"] == "Recovered"
-    assert read_archive(uploads[3], "node", node=7)["text"] == "We read "
-    return uploads[3]
 
 
 def _exercise_access_lifecycle(

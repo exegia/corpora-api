@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Literal
-from uuid import UUID
 
 from corpora_schema_types import TextRange
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -437,35 +436,6 @@ class ReferenceCreate(BaseModel):
 
 class ShortcodeCreate(ReferenceCreate):
     url_template: str | None = None
-
-
-class StoragePublishRequest(BaseModel):
-    """Publish a completed legacy conversion by ID, never by server path."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    job_id: UUID = Field(description="Succeeded legacy /convert job owned by the caller.")
-    filename: str | None = Field(
-        default=None,
-        max_length=255,
-        description="Optional flat .corpus name for the published archive.",
-    )
-
-    @model_validator(mode="after")
-    def validate_filename(self) -> StoragePublishRequest:
-        if self.filename is None:
-            return self
-        if (
-            not self.filename
-            or len(self.filename.encode("utf-8")) > 255
-            or self.filename in {".", ".."}
-            or "/" in self.filename
-            or "\\" in self.filename
-            or any(ord(char) < 32 for char in self.filename)
-            or not self.filename.endswith(".corpus")
-        ):
-            raise ValueError("Provide a plain .corpus filename")
-        return self
 
 
 class IngestCreated(BaseModel):

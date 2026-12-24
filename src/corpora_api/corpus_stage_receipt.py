@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from corpora_api.corpus_hub_stage import StagedCorpusArchive
+from corpora_api.corpus_hub_stream import MAX_STREAMED_BYTES
 from corpora_api.corpus_metadata import (
     CorpusMetadata,
     CorpusMetadataConflict,
@@ -123,7 +124,7 @@ class CorpusStageReceiptRecorder:
             or stage.repo_type not in ("dataset", "model")
             or stage.input_format not in ("zip", "corpus")
             or type(stage.archive_size) is not int
-            or not 0 < stage.archive_size <= 3_000_000
+            or not 0 < stage.archive_size <= MAX_STREAMED_BYTES
             or not isinstance(stage.archive_sha256, str)
             or not re.fullmatch(r"[0-9a-f]{64}", stage.archive_sha256)
             or not isinstance(stage.requested_base_sha, str)

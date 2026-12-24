@@ -113,7 +113,6 @@ def _main() -> None:
     from corpus_validate import (
         ArchiveReadNotFound,
         ArchiveTooLarge,
-        edit_archive,
         read_archive,
         tfref,
     )
@@ -126,11 +125,7 @@ def _main() -> None:
         request = json.load(sys.stdin)
         data = base64.b64decode(request["data"], validate=True)
         operation, args = request["operation"], request["args"]
-        if operation == "edit":
-            edited = edit_archive(data, **args)
-            value = {"archive": base64.b64encode(edited).decode("ascii")}
-            max_response = MAX_CORPUS_EDIT_WORKER_RESPONSE_BYTES
-        elif operation == "preview_suggestion":
+        if operation == "preview_suggestion":
             from corpora_api.suggestion_archive import preview_archive
 
             value = preview_archive(data, **args)

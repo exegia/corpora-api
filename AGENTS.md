@@ -50,8 +50,15 @@ streams the stored `.corpus` unchanged to the corpus's private Hub repo as one L
 server or on Hugging Face, and the upload stays `unverified` until a full load is
 reported. A version import requires the expected head sequence and commit plus
 metadata revision. Its upload intent supports bounded LFS recovery.
-Legacy edits and their staging reads still carry whole archives up to 3 MB;
-they are kept working for small archives only and are not adapted to Core's `corpora/` layout. The Vercel project `corpora-api` owns `api.exegia.co`. Hosted clients use
+Server-side archive edits (`PATCH /manifest`, `PATCH /nodes/{node}`), version restores
+(`POST /versions/{sequence}/restore`), inline version saves, legacy conversion publishing
+(`POST /v1/storage`), and `POST /v1/checks/text-fabric` are retired; corpora are edited
+locally and uploaded as new versions through `/v1/corpus-uploads` and
+`POST /v1/corpora/{id}/imports`. `storage_detail` metadata reads (`manifest` and
+`versions`) use bounded HTTP range reads for `manifest.yml` and `history.yml`.
+Working-draft AI suggestions (`suggestion_archive.py`) remain an explicitly bounded
+3 MB path pending a decision on moving proposal application to `corpora-cli`.
+The Vercel project `corpora-api` owns `api.exegia.co`. Hosted clients use
 `/v1` for the API and `/v1/mcp/` for source-check tools.
 
 ## Commands

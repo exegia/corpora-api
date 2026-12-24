@@ -334,3 +334,18 @@ def test_uncertain_discard_admits_superadmin_before_hub_and_completes_once(confi
         "hub_delete",
         "corpora_finish_corpus_deletion",
     ]
+
+
+def test_corpus_read_head_accepts_streamed_archive_limit_up_to_200_mb():
+    from pydantic import ValidationError
+
+    base = {
+        "commit_sha": "a" * 40,
+        "sequence": 1,
+        "retained_ref": f"corpora-op-{uuid4()}",
+        "archive_sha256": "b" * 64,
+    }
+    head = access.CorpusReadHead.model_validate({**base, "archive_size": 200_000_000})
+    assert head.archive_size == 200_000_000
+    with pytest.raises(ValidationError):
+        access.CorpusReadHead.model_validate({**base, "archive_size": 200_000_001})

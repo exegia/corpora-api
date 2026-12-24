@@ -58,7 +58,20 @@ def store(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
         if path.startswith("/storage/v1/object/corpora/") and request.method == "GET":
             key = path.removeprefix("/storage/v1/object/corpora/")
             if key in objects:
-                return httpx.Response(200, content=objects[key])
+                data = objects[key]
+                range_header = request.headers.get("range")
+                if range_header and range_header.startswith("bytes="):
+                    start_s, end_s = range_header[6:].split("-", 1)
+                    start, end = int(start_s), min(int(end_s), len(data) - 1)
+                    return httpx.Response(
+                        206,
+                        headers={
+                            "Content-Range": f"bytes {start}-{end}/{len(data)}",
+                            "Content-Encoding": "identity",
+                        },
+                        content=data[start : end + 1],
+                    )
+                return httpx.Response(200, content=data)
             return httpx.Response(404)
         raise AssertionError(f"Unexpected storage call: {request.method} {path}")
 
@@ -572,6 +585,10 @@ def test_corpus_detail_reads_are_owner_scoped_and_documented(
         }
 
     monkeypatch.setattr("corpora_api.storage_detail.run_corpus", read_archive)
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        archive.writestr("manifest.yml", "name: first\n")
+    store[f"{ALICE}/first.corpus"] = stream.getvalue()
 
     with TestClient(app) as client:
         manifest = client.get("/v1/storage/first.corpus/manifest", headers=headers("alice-token"))
@@ -602,7 +619,7 @@ def test_corpus_detail_reads_are_owner_scoped_and_documented(
     assert missing_section.status_code == 404
     assert corrupt.status_code == 422
     assert unauthorized.status_code == 401
-    assert [call[1] for call in calls[:5]] == ["manifest", "index", "sections", "content", "node"]
+    assert [call[1] for call in calls[:4]] == ["index", "sections", "content", "node"]
     for path in (
         "/v1/storage/{filename}/manifest",
         "/v1/storage/{filename}/index",
@@ -633,6 +650,116 @@ def test_versions_read_real_archive_and_enforce_owner(store: dict[str, bytes]) -
     ]
 
 
+def test_metadata_reads_use_bounded_ranges_on_large_archives(
+    monkeypatch: pytest.MonkeyPatch, store: dict[str, bytes]
+) -> None:
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_STORED) as archive:
+        archive.writestr("corpora/otype.tf", b"x" * 3_500_000)
+        archive.writestr("manifest.yml", "name: BigBook\nversion: '2.0'\n")
+        archive.writestr("history.yml", "- action: built\n  tei_edited: false\n")
+    big = stream.getvalue()
+    assert len(big) > 3_500_000
+    store[f"{ALICE}/first.corpus"] = big
+    full_gets: list[str] = []
+    range_bytes = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal range_bytes
+        path = request.url.path
+        if path == "/storage/v1/object/list/corpora" and request.method == "POST":
+            return httpx.Response(
+                200, json=[{"id": "first", "name": "first.corpus", "metadata": {"size": len(big)}}]
+            )
+        if path == f"/storage/v1/object/corpora/{ALICE}/first.corpus":
+            range_header = request.headers.get("range")
+            if not range_header:
+                full_gets.append(path)
+                return httpx.Response(200, content=big)
+            start_s, end_s = range_header[6:].split("-", 1)
+            start, end = int(start_s), min(int(end_s), len(big) - 1)
+            payload = big[start : end + 1]
+            range_bytes += len(payload)
+            return httpx.Response(
+                206,
+                headers={
+                    "Content-Range": f"bytes {start}-{end}/{len(big)}",
+                    "Content-Encoding": "identity",
+                },
+                content=payload,
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {path}")
+
+    monkeypatch.setattr(
+        app_module,
+        "corpus_storage",
+        SupabaseCorpusStorage(httpx.Client(transport=httpx.MockTransport(respond))),
+    )
+    with TestClient(app) as client:
+        manifest = client.get("/v1/storage/first.corpus/manifest", headers=headers("alice-token"))
+        versions = client.get("/v1/storage/first.corpus/versions", headers=headers("alice-token"))
+    assert manifest.status_code == 200
+    assert manifest.json() == {"name": "BigBook", "version": "2.0"}
+    assert versions.status_code == 200
+    assert versions.json() == {"versions": [{"action": "built", "tei_edited": False}]}
+    assert full_gets == []
+    assert 0 < range_bytes < 256_000
+
+
+def test_metadata_reads_handle_missing_malformed_and_oversized_entries(
+    store: dict[str, bytes],
+) -> None:
+    def pack(entries: dict[str, str | bytes]) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, body in entries.items():
+                archive.writestr(name, body)
+        return buf.getvalue()
+
+    with TestClient(app) as client:
+        store[f"{ALICE}/first.corpus"] = pack({"manifest.yml": "name: Solo\nversion: '1.2'\n"})
+        fallback = client.get("/v1/storage/first.corpus/versions", headers=headers("alice-token"))
+        assert fallback.status_code == 200
+        assert fallback.json()["versions"][0]["id"] == "packaged"
+        assert fallback.json()["versions"][0]["label"] == "1.2"
+
+        store[f"{ALICE}/first.corpus"] = pack({"corpora/otype.tf": "@node\n"})
+        missing = client.get("/v1/storage/first.corpus/manifest", headers=headers("alice-token"))
+        assert missing.status_code == 404
+
+        store[f"{ALICE}/first.corpus"] = pack({"manifest.yml": "- not-a-mapping\n"})
+        malformed = client.get("/v1/storage/first.corpus/manifest", headers=headers("alice-token"))
+        assert malformed.status_code == 422
+
+        store[f"{ALICE}/first.corpus"] = pack({"manifest.yml": "a: ["})
+        bad_yaml = client.get("/v1/storage/first.corpus/manifest", headers=headers("alice-token"))
+        assert bad_yaml.status_code == 422
+
+        store[f"{ALICE}/first.corpus"] = pack({"manifest.yml": "x" * 1_100_000})
+        oversized = client.get("/v1/storage/first.corpus/manifest", headers=headers("alice-token"))
+        assert oversized.status_code == 413
+
+
+def test_metadata_reads_reject_non_206_range_response(
+    monkeypatch: pytest.MonkeyPatch, store: dict[str, bytes]
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/storage/v1/object/list/corpora":
+            return httpx.Response(
+                200, json=[{"id": "first", "name": "first.corpus", "metadata": {"size": 100}}]
+            )
+        return httpx.Response(200, content=b"full-body-ignored-range")
+
+    monkeypatch.setattr(
+        app_module,
+        "corpus_storage",
+        SupabaseCorpusStorage(httpx.Client(transport=httpx.MockTransport(respond))),
+    )
+    with TestClient(app) as client:
+        response = client.get("/v1/storage/first.corpus/manifest", headers=headers("alice-token"))
+    assert response.status_code == 502
+
+
 def test_corpus_detail_download_is_bounded(
     monkeypatch: pytest.MonkeyPatch, store: dict[str, bytes]
 ) -> None:
@@ -649,8 +776,14 @@ def test_corpus_detail_download_is_bounded(
         ),
     )
     with TestClient(app) as client:
-        response = client.get("/v1/storage/first.corpus/manifest", headers=headers("alice-token"))
-    assert response.status_code == 413
+        index_response = client.get(
+            "/v1/storage/first.corpus/index", headers=headers("alice-token")
+        )
+        manifest_response = client.get(
+            "/v1/storage/first.corpus/manifest", headers=headers("alice-token")
+        )
+    assert index_response.status_code == 413
+    assert manifest_response.status_code == 422
 
 
 def test_corpus_detail_stream_failure_maps_to_storage_error(
@@ -672,7 +805,7 @@ def test_corpus_detail_stream_failure_maps_to_storage_error(
     )
 
     with TestClient(app) as client:
-        result = client.get("/v1/storage/first.corpus/manifest", headers=headers("alice-token"))
+        result = client.get("/v1/storage/first.corpus/index", headers=headers("alice-token"))
 
     assert result.status_code == 502
     assert result.json() == {"detail": "Corpus storage request failed"}

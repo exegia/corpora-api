@@ -138,10 +138,8 @@ from corpora_api.models import (
     ShortcodeCreate,
     SpellingRequest,
     SpellReport,
-    StoragePublishRequest,
     StoredCorpusResponse,
     StructureRequest,
-    TFCheckReport,
 )
 from corpora_api.project_corpora_api import router as project_corpora_router
 from corpora_api.project_discovery_api import router as project_discovery_router
@@ -813,26 +811,6 @@ async def convert_pdf(
     languages: Literal["eng", "fra", "heb", "eng+fra", "eng+heb"] = Query("eng"),
 ) -> Response:
     return await convert_upload("pdf", file, languages=languages)
-
-
-@app.post(
-    "/v1/checks/text-fabric",
-    response_model=TFCheckReport,
-    tags=["checks"],
-    summary="Check a Text-Fabric ZIP bundle",
-    description=(
-        "Upload a ZIP containing one TF root with otype.tf. Checks core WARP node typing, "
-        "slot containment, required files, and archive safety. This static preflight does "
-        "not run Text-Fabric or Context-Fabric and does not prove source fidelity. "
-        "Maximum upload: 3 MB; maximum unpacked size: 64 MB."
-    ),
-    responses={422: {"description": "Unsafe, oversized, or malformed Text-Fabric ZIP"}},
-)
-async def check_text_fabric(
-    file: Annotated[UploadFile, File(description="ZIP containing one Text-Fabric .tf directory")],
-) -> TFCheckReport:
-    archive = await file.read(MAX_TF_ARCHIVE_BYTES + 1)
-    return TFCheckReport.model_validate(await run_in_threadpool(check_tf_archive, archive))
 
 
 @app.post(
@@ -1720,53 +1698,6 @@ async def get_stored_corpus(
     filename: str, user_id: Annotated[str, Depends(require_user)]
 ) -> StoredCorpusResponse:
     stored = await run_in_threadpool(corpus_storage.info, user_id, filename)
-    return StoredCorpusResponse(**vars(stored))
-
-
-@app.post(
-    "/v1/storage",
-    status_code=201,
-    response_model=StoredCorpusResponse,
-    tags=["storage"],
-    summary="Publish a completed conversion archive",
-    description=(
-        "Publish a succeeded legacy /convert job owned by the caller. The API fetches its "
-        "private stored artifact by job ID and validates the archive before publishing. "
-        "Server filesystem paths are not accepted."
-    ),
-    responses={
-        401: {"model": ErrorResponse},
-        404: {"model": ErrorResponse},
-        409: {"model": ErrorResponse},
-        413: {"model": ErrorResponse},
-        415: {"model": ErrorResponse},
-        422: {"model": ErrorResponse},
-        502: {"model": ErrorResponse},
-        503: {"model": ErrorResponse},
-        504: {"model": ErrorResponse},
-    },
-)
-async def publish_stored_corpus(
-    payload: StoragePublishRequest,
-    user_id: Annotated[str, Depends(require_user)],
-) -> StoredCorpusResponse:
-    filename, archive = await run_in_threadpool(
-        conversion_artifact_store.fetch, user_id, str(payload.job_id), payload.filename
-    )
-    validation = await run_in_threadpool(validator.validate, filename, archive)
-    if validation.get("valid") is not True:
-        raise HTTPException(status_code=422, detail="Conversion artifact failed corpus validation")
-    stored = await run_in_threadpool(corpus_storage.upload, user_id, filename, archive)
-    logger.info(
-        "Published corpus archive",
-        extra={
-            "event": "storage.publish",
-            "user_id": user_id,
-            "job_id": str(payload.job_id),
-            "archive_name": stored.filename,
-            "repo_id": stored.repo_id,
-        },
-    )
     return StoredCorpusResponse(**vars(stored))
 
 

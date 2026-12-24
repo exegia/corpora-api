@@ -65,6 +65,13 @@ async def reference(
     head = access.head
     if revision is not None and revision != head.commit_sha:
         raise HTTPException(409, "Reference points to a different corpus revision")
+    from corpora_api.storage_detail import MAX_STORED_ARCHIVE_BYTES
+
+    if head.archive_size > MAX_STORED_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Corpus archive exceeds {MAX_STORED_ARCHIVE_BYTES} bytes",
+        )
     data = bytearray()
 
     async def collect(chunk: bytes) -> None:

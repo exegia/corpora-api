@@ -25,7 +25,6 @@ from corpora_api.conversion_artifacts import (
 from corpora_api.storage import (
     HubCorpusStorage,
     StorageNotConfigured,
-    StoredCorpus,
     StoredCorpusConflict,
     StoredCorpusNotFound,
     SupabaseCorpusStorage,
@@ -115,26 +114,12 @@ def test_conversion_artifact_fetch_bounds_bytes(monkeypatch: pytest.MonkeyPatch)
         store.fetch(ALICE, JOB)
 
 
-def test_publish_and_delete_routes_require_user_and_never_accept_paths(
+def test_post_storage_is_retired_and_delete_route_requires_user(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[object, ...]] = []
 
-    class FakeArtifacts:
-        def fetch(self, owner: str, job_id: str, filename: str | None = None) -> tuple[str, bytes]:
-            calls.append(("fetch", owner, job_id, filename))
-            return filename or "a-good-corpus.corpus", ARCHIVE
-
-    class FakeValidator:
-        def validate(self, filename: str, archive: bytes) -> dict[str, object]:
-            calls.append(("validate", filename, archive))
-            return {"valid": True, "reasons": []}
-
     class FakeStorage:
-        def upload(self, owner: str, filename: str, archive: bytes) -> StoredCorpus:
-            calls.append(("upload", owner, filename, archive))
-            return StoredCorpus(filename, len(archive), "private", "https://storage.test/archive")
-
         def delete(self, owner: str, filename: str) -> None:
             calls.append(("delete", owner, filename))
 
@@ -143,71 +128,24 @@ def test_publish_and_delete_routes_require_user_and_never_accept_paths(
             return {"sub": ALICE}
         raise UserAuthError("Invalid user token")
 
-    monkeypatch.setattr(app_module, "conversion_artifact_store", FakeArtifacts())
-    monkeypatch.setattr(app_module, "validator", FakeValidator())
     monkeypatch.setattr(app_module, "corpus_storage", FakeStorage())
     monkeypatch.setattr(app_module, "verify_user_token", verify)
     monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
 
     with TestClient(app) as client:
-        unauthorized = client.post("/v1/storage", json={"job_id": JOB})
-        published = client.post(
+        retired = client.post(
             "/v1/storage", headers={"Authorization": "Bearer alice-token"}, json={"job_id": JOB}
         )
-        path_rejected = client.post(
-            "/v1/storage",
-            headers={"Authorization": "Bearer alice-token"},
-            json={"job_id": JOB, "path": "/tmp/archive.corpus"},
-        )
-        retired = client.post(
-            "/v1/storage",
-            headers={"Authorization": "Bearer alice-token"},
-            json={"job_id": JOB, "filename": "book.cusx"},
-        )
-        assert retired.status_code == 422
+        delete_denied = client.delete("/v1/storage/a-good-corpus.corpus")
         deleted = client.delete(
             "/v1/storage/a-good-corpus.corpus",
             headers={"Authorization": "Bearer alice-token"},
         )
 
-    assert unauthorized.status_code == 401
-    assert published.status_code == 201
-    assert published.json()["filename"] == "a-good-corpus.corpus"
-    assert path_rejected.status_code == 422
+    assert retired.status_code == 405
+    assert delete_denied.status_code == 401
     assert deleted.status_code == 204
-    assert calls[0] == ("fetch", ALICE, JOB, None)
-    assert calls[-1] == ("delete", ALICE, "a-good-corpus.corpus")
-
-
-def test_invalid_artifact_is_not_published(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[str] = []
-
-    class FakeArtifacts:
-        def fetch(self, *_args: object) -> tuple[str, bytes]:
-            return "invalid.corpus", ARCHIVE
-
-    class FakeValidator:
-        def validate(self, *_args: object) -> dict[str, object]:
-            return {"valid": False, "reasons": ["bad archive"]}
-
-    class FakeStorage:
-        def upload(self, *_args: object) -> StoredCorpus:
-            calls.append("upload")
-            return StoredCorpus("invalid.corpus", len(ARCHIVE), "private", "https://storage.test")
-
-    monkeypatch.setattr(app_module, "conversion_artifact_store", FakeArtifacts())
-    monkeypatch.setattr(app_module, "validator", FakeValidator())
-    monkeypatch.setattr(app_module, "corpus_storage", FakeStorage())
-    monkeypatch.setattr(app_module, "verify_user_token", lambda _token: {"sub": ALICE})
-    monkeypatch.setattr(app_module, "ingest_session_active", lambda _: True)
-
-    with TestClient(app) as client:
-        response = client.post(
-            "/v1/storage", headers={"Authorization": "Bearer alice-token"}, json={"job_id": JOB}
-        )
-
-    assert response.status_code == 422
-    assert calls == []
+    assert calls == [("delete", ALICE, "a-good-corpus.corpus")]
 
 
 def test_supabase_upload_and_delete_stay_under_the_verified_owner(

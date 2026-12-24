@@ -21,6 +21,7 @@ from corpora_api.models import (
     CorpusSectionPageResponse,
     ErrorResponse,
 )
+from corpora_api.storage_detail import MAX_STORED_ARCHIVE_BYTES
 
 
 def public_corpus_read_path(path: str) -> bool:
@@ -65,6 +66,11 @@ async def read_view(
     if access.row.state != "ready" or access.head is None:
         raise HTTPException(404, "Corpus content is not available")
     head = access.head
+    if head.archive_size > MAX_STORED_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Corpus archive exceeds {MAX_STORED_ARCHIVE_BYTES} bytes",
+        )
     data = bytearray()
 
     async def collect(chunk: bytes) -> None:

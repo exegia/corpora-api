@@ -1,14 +1,16 @@
-"""TF upload preflight and MCP contract checks."""
+"""Retired REST Text-Fabric check route and remaining static preflight/MCP contract."""
 
 import asyncio
 import base64
 import io
 import zipfile
 
+import pytest
 from fastapi.testclient import TestClient
 from fastmcp import Client
 
 from corpora_api.app import app, mcp
+from corpora_api.tf_check import TFArchiveRejected, check_tf_archive
 
 
 def bundle(*, missing_containment: bool = False, implicit_otype: bool = False) -> bytes:
@@ -26,53 +28,31 @@ def bundle(*, missing_containment: bool = False, implicit_otype: bool = False) -
     return output.getvalue()
 
 
-def test_rest_tf_archive_check_and_auth(monkeypatch) -> None:
-    monkeypatch.setenv("CORPORA_API_TOKEN", "test-token")
+def test_rest_tf_archive_check_route_is_retired() -> None:
     with TestClient(app) as client:
-        denied = client.post("/v1/checks/text-fabric", files={"file": ("tf.zip", bundle())})
-        response = client.post(
-            "/v1/checks/text-fabric",
-            files={"file": ("tf.zip", bundle())},
-            headers={"Authorization": "Bearer test-token"},
-        )
+        response = client.post("/v1/checks/text-fabric", files={"file": ("tf.zip", bundle())})
         schema = client.get("/v1/openapi.json").json()
-    assert denied.status_code == 401
-    assert response.status_code == 200
-    assert response.json()["status"] == "passed"
-    assert response.json()["max_slot"] == 2
-    assert response.json()["max_node"] == 3
-    assert response.json()["source_sha256"]
-    assert "TFCheckReport" in schema["components"]["schemas"]
+    assert response.status_code == 404
+    assert "/v1/checks/text-fabric" not in schema["paths"]
 
 
 def test_missing_containment_is_reported() -> None:
-    with TestClient(app) as client:
-        response = client.post(
-            "/v1/checks/text-fabric", files={"file": ("tf.zip", bundle(missing_containment=True))}
-        )
-    assert response.status_code == 200
-    assert response.json()["status"] == "failed"
-    assert response.json()["issues"][0]["code"] == "OSLOTS_MISSING"
+    report = check_tf_archive(bundle(missing_containment=True))
+    assert report["status"] == "failed"
+    assert report["issues"][0]["code"] == "OSLOTS_MISSING"
 
 
 def test_implicit_otype_numbering_is_supported() -> None:
-    with TestClient(app) as client:
-        response = client.post(
-            "/v1/checks/text-fabric", files={"file": ("tf.zip", bundle(implicit_otype=True))}
-        )
-    assert response.status_code == 200
-    assert response.json()["status"] == "passed"
+    report = check_tf_archive(bundle(implicit_otype=True))
+    assert report["status"] == "passed"
 
 
 def test_unsafe_archive_is_rejected() -> None:
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
         archive.writestr("../otype.tf", "@node\n\n1\tword\n")
-    with TestClient(app) as client:
-        response = client.post(
-            "/v1/checks/text-fabric", files={"file": ("tf.zip", output.getvalue())}
-        )
-    assert response.status_code == 422
+    with pytest.raises(TFArchiveRejected):
+        check_tf_archive(output.getvalue())
 
 
 def test_mcp_exposes_tf_checker_and_prompt() -> None:

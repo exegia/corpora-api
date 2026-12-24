@@ -14,6 +14,7 @@ from corpora_api.corpus_access_api import read_access
 from corpora_api.corpus_hub_read import CorpusHubReadError
 from corpora_api.corpus_process import CorpusProcessError, run_corpus
 from corpora_api.project_link_models import LinkEndpoint, PinnedAsset
+from corpora_api.storage_detail import MAX_STORED_ARCHIVE_BYTES
 
 
 async def _document(
@@ -25,6 +26,11 @@ async def _document(
     head = access.head
     if endpoint.revision != head.commit_sha:
         raise HTTPException(409, "Reference points to a different corpus revision")
+    if head.archive_size > MAX_STORED_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Corpus archive exceeds {MAX_STORED_ARCHIVE_BYTES} bytes",
+        )
     data = bytearray()
 
     async def collect(chunk: bytes) -> None:

@@ -12,11 +12,11 @@ New conversion and compute-intensive validation run in the local CLI sidecar. Th
 | `POST /v1/checks/tei-metadata` | `check_tei_purpose` | TEI date and primary identifier policy |
 | `POST /v1/language/detect` | `detect_text_language` | Language evidence and dictionary selection |
 | `POST /v1/checks/spelling` | `check_text_spelling` | Optional installed-dictionary spelling report |
-| `POST /v1/checks/text-fabric` | `check_text_fabric_archive` | Bounded static WARP preflight for a TF ZIP |
-| `POST /v1/validate` | — | User-authenticated archive validation with Text-Fabric and Context-Fabric loaders |
+| — | `check_text_fabric_archive` | Legacy MCP bounded static WARP preflight for a TF ZIP (`POST /v1/checks/text-fabric` is retired; use `POST /v1/validate` on a stored upload) |
+| `POST /v1/validate` | — | User-authenticated bounded preflight of a stored corpus upload |
 | `POST /v1/ingest` | — | User-authenticated document ingestion to a schema-validated Context Fabric v1 graph |
-| `GET /v1/storage`, `GET /v1/storage/{filename}`, `GET /v1/storage/{filename}/download`, `GET /v1/storage/{filename}/manifest`, `GET /v1/storage/{filename}/index`, `GET /v1/storage/{filename}/sections`, `GET /v1/storage/{filename}/content`, `GET /v1/storage/{filename}/nodes/{node}` | — | User-authenticated archive metadata, bytes, manifest, Text-Fabric structure, passages, and node detail |
-| `POST /v1/storage`, `DELETE /v1/storage/{filename}` | — | Publish an owned, validated `/convert` artifact and delete a stored archive |
+| `GET /v1/storage`, `GET /v1/storage/{filename}`, `GET /v1/storage/{filename}/download`, `GET /v1/storage/{filename}/manifest`, `GET /v1/storage/{filename}/versions`, `GET /v1/storage/{filename}/index`, `GET /v1/storage/{filename}/sections`, `GET /v1/storage/{filename}/content`, `GET /v1/storage/{filename}/nodes/{node}` | — | User-authenticated archive metadata (ranged reads for `manifest.yml` / `history.yml`), bytes, Text-Fabric structure, passages, and node detail |
+| `DELETE /v1/storage/{filename}` | — | Delete a stored archive (`POST /v1/storage` is retired; use `/v1/corpus-uploads` and `/v1/corpora/{id}/imports`) |
 
 | Conversion endpoint | Result |
 | --- | --- |
@@ -26,7 +26,7 @@ New conversion and compute-intensive validation run in the local CLI sidecar. Th
 
 `GET /v1/health` reports API process health. `GET /v1/capabilities` publicly reports whether a service token is required and whether the configured Hub backend has a separate write credential. `GET /v1/openapi.json` is the exact schema used by the [Fumapress docs](https://docs.exegia.co/api); the API tools are mounted at `/v1/mcp/`. The existing `api.exegia.co` service keeps its routes outside `/v1/*`.
 
-The MCP server also advertises a `text_fabric_checker` prompt for a host agent. Upload a ZIP containing one `.tf` root to the REST route, or pass its base64 bytes to the MCP tool. The checker reports an archive SHA-256, slot/node counts and located errors in `otype.tf`, `oslots.tf` and `otext.tf`. It rejects unsafe paths, links, duplicate names, archives above 3 MB, over 3,000 files or over 64 MB unpacked. A `passed` result is a **static WARP preflight only**; use a real Text-Fabric/Context-Fabric load and source comparison for full validation. The local `text-fabric-validator` skill is not bundled in this service because its redistribution license is unspecified.
+The MCP server also advertises a `text_fabric_checker` prompt for a host agent and the legacy `check_text_fabric_archive` tool (base64 ZIP, 3 MB limit). The REST endpoint `POST /v1/checks/text-fabric` is retired in favor of `POST /v1/validate` on a stored upload. A `passed` result from the MCP checker is a **static WARP preflight only**; use a real Text-Fabric/Context-Fabric load and source comparison for full validation. The local `text-fabric-validator` skill is not bundled in this service because its redistribution license is unspecified.
 
 The CLI's structural operation uses the core default XML options. TEI-specific `StructuralOptions` from the Rust library are not available through that CLI, so this API does not claim to perform a full TEI structural validation. A nonblocking report does not establish schema validity or conversion success. The service never applies suggestions to source text.
 
@@ -210,9 +210,14 @@ another worker. Changed input or revision for the same UUID returns 409.
 owner or superadmin; foreign or missing operations return 404. Responses are
 `Cache-Control: no-store` and never contain storage credentials or repository IDs.
 
-There are two local worker slots. An import worker has a 240-second deadline, below
-the function's `maxDuration`; a 200 MB upload needs under 1 MB/s end to end to fit.
-Version saves keep a 120-second deadline and still send their archive inline (3 MB).
+There are two local worker slots. A streamed import or version-upload worker has a
+240-second deadline, below the function's `maxDuration`; a 200 MB upload needs under
+1 MB/s end to end to fit. Server-side inline edits (`PATCH /manifest`, `PATCH /nodes/{node}`),
+version restores (`POST /versions/{sequence}/restore`), and inline version saves are
+retired; edit locally and upload a new version through `/v1/corpus-uploads` and
+`POST /v1/corpora/{id}/imports` with `expected_sequence`, `expected_parent_sha` and
+`expected_revision`. Working-draft AI suggestion edits (`suggestion_archive.py`) remain
+bounded to 3 MB pending a decision on moving them to `corpora-cli`.
 corpora-data's import records still cap `archive_size` at 3,000,000 bytes, so a larger
 import fails at admission with 503 until corpora-data raises that limit. Lost admission
 acknowledgements, capacity exhaustion, and uncertain worker outcomes return 503;
@@ -407,12 +412,14 @@ Node IDs and annotations are preserved. Private, missing, deleted or not-yet-rea
 corpora return 404; missing nodes and sections also return 404. Unreadable archives
 return 422, oversized view results return 413, and storage/integrity/worker failures
 return 503. Errors do not expose the backing repository. Existing
-`/v1/storage/...` reads use their existing backing store. Owners and superadmins
-can edit corpus content and restore an earlier version.
+`/v1/storage/...` reads use their existing backing store (`manifest` and `versions`
+use bounded HTTP range reads for `manifest.yml` and `history.yml`). Owners and
+superadmins upload edited archives as new versions through `/v1/corpus-uploads` and
+`POST /v1/corpora/{id}/imports` with `expected_sequence` and `expected_parent_sha`.
 
 The content schema records immutable versions and a current head separately
-from the metadata revision. Imports, edits, restores, and recovery of uncertain
-writes verify the staged bytes and published Git candidate before advancing the
+from the metadata revision. Imports, version uploads, and recovery of uncertain
+writes verify the staged LFS pointer and published Git candidate before advancing the
 head. Recorded commits must remain reachable through their retained Hub refs.
 
 Corpus creation uses a one-shot dispatcher after live-session admission. An
