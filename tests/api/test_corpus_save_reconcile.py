@@ -333,3 +333,13 @@ def test_resume_never_writes_when_staging_evidence_changes(streamed):
         reconcile.resume_initial_import(streamed.target, 10)
     assert not any(call[0] == "create_commit" for call in streamed.hub.calls)
     assert streamed.calls == []
+
+
+def test_uploaded_version_recovery_uses_only_lfs_evidence(streamed):
+    streamed.publish()
+    target = reconcile.SaveReconciliationTarget.model_validate(
+        {**streamed.target.model_dump(), "mode": "upload", "expected_sequence": 1}
+    )
+    reconcile.execute_save_reconciliation(target, 10)
+    assert not any(c[0] in ("create_commit", "create_branch") for c in streamed.hub.calls)
+    assert streamed.calls[-1][0] == "corpora_finish_save_reconciliation"
