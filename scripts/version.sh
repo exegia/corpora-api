@@ -128,6 +128,19 @@ cmd_set() {
     cat "$tmp" > "$f"; rm -f "$tmp"
   done
 
+  # CITATION.cff is write-only here: read_manifests ignores it on purpose,
+  # so the lockstep check never trips while a release is in flight.
+  if [ -f CITATION.cff ]; then
+    tmp="$(mktemp)"
+    awk -v ver="$v" -v d="$(date -u +%Y-%m-%d)" '
+      /^version:/       { print "version: " ver;     vd = 1; next }
+      /^date-released:/ { print "date-released: " d; dd = 1; next }
+      { print }
+      END { if (!vd) print "version: " ver; if (!dd) print "date-released: " d }
+    ' CITATION.cff > "$tmp"
+    cat "$tmp" > CITATION.cff; rm -f "$tmp"
+  fi
+
   local bad
   bad="$(read_all | awk -F'\t' -v v="$v" '$2 != v { print $1 }')"
   [ -z "$bad" ] || die "could not set $v in: $(printf '%s' "$bad" | tr '\n' ' ')"
@@ -136,7 +149,7 @@ cmd_set() {
 
 cmd_files() {
   local f
-  for f in VERSION pyproject.toml uv.lock Cargo.toml Cargo.lock package.json package-lock.json \
+  for f in VERSION CITATION.cff pyproject.toml uv.lock Cargo.toml Cargo.lock package.json package-lock.json \
            pnpm-lock.yaml app.json CHANGELOG.md $(pbxproj_files); do
     [ -e "$f" ] && printf '%s\n' "$f"
   done
