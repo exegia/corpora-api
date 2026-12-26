@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it using the metadata from this file.
+type: software
+title: corpora-api
+authors:
+- family-names: De Freitas
+  given-names: Emmanuel
+repository-code: https://github.com/exegia/corpora-api
+url: https://corpora-api-corpora-apps.vercel.app
+abstract: Corpora HTTP and GraphQL API.
+license: MIT
+version: 2.1.0
+date-released: '2026-12-24'
