@@ -9,5 +9,5 @@ repository-code: https://github.com/exegia/corpora-api
 url: https://corpora-api-corpora-apps.vercel.app
 abstract: Corpora HTTP and GraphQL API.
 license: MIT
-version: 2.1.0
-date-released: '2026-12-24'
+version: 2.1.1
+date-released: 2026-12-26
